@@ -178,7 +178,7 @@ describe('createPiSession', () => {
     );
   });
 
-  it('uses agentDir for auth, models, and settings when provided', async () => {
+  it('uses agentDir for auth, models, and settings without trusting the workspace', async () => {
     vi.mocked(ModelRuntime.create).mockClear();
     vi.mocked(SettingsManager.inMemory).mockClear();
     vi.mocked(SettingsManager.create).mockClear();
@@ -200,7 +200,11 @@ describe('createPiSession', () => {
       modelsPath: '/custom/.pi/agent/models.json',
       allowModelNetwork: false,
     });
-    expect(SettingsManager.create).toHaveBeenCalledTimes(1);
+    expect(SettingsManager.create).toHaveBeenCalledExactlyOnceWith(
+      expect.any(String),
+      '/custom/.pi/agent',
+      { projectTrusted: false },
+    );
     expect(SettingsManager.inMemory).not.toHaveBeenCalled();
   });
 
