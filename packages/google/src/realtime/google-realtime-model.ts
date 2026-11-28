@@ -81,6 +81,7 @@ export class GoogleRealtimeModel implements RealtimeModelV4 {
       this.modelId,
     );
 
+    const webSocketURL = getWebSocketURL(this.config.baseURL);
     const response = await fetchFn(
       `${getAuthTokensURL(this.config.baseURL)}?key=${encodeURIComponent(apiKey)}`,
       {
@@ -112,7 +113,7 @@ export class GoogleRealtimeModel implements RealtimeModelV4 {
 
     return {
       token: data.name,
-      url: getWebSocketURL(this.config.baseURL),
+      url: webSocketURL,
       expiresAt: data.expireTime
         ? Math.floor(new Date(data.expireTime).getTime() / 1000)
         : undefined,
