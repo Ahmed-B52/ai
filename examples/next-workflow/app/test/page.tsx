@@ -18,9 +18,8 @@ export default function TestChat() {
         api: '/api/test-chat',
         maxConsecutiveErrors: 5,
         initialStartIndex: -50,
-        onChatSendMessage: response => {
-          const runId = response.headers.get('x-workflow-run-id');
-          addLog(`POST response received, runId=${runId}`);
+        onChatSendMessage: () => {
+          addLog('POST response received');
         },
         onChatEnd: ({ chatId, chunkIndex }) => {
           addLog(`Chat ended: chatId=${chatId}, total chunks=${chunkIndex}`);

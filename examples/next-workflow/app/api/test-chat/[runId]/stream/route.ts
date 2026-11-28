@@ -1,10 +1,11 @@
+import type { NextRequest } from 'next/server';
+import { getTestChatRun } from '../../../../../lib/test-chat-runs';
+
 /**
  * Test reconnection endpoint.
  * Serves remaining chunks from a previously interrupted stream,
  * starting from the given startIndex query parameter.
  */
-import type { NextRequest } from 'next/server';
-
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ runId: string }> },
@@ -14,11 +15,13 @@ export async function GET(
     new URL(request.url).searchParams.get('startIndex') ?? '0',
   );
 
-  const runs = (globalThis as any).__testRuns ?? {};
-  const allChunks = runs[runId];
+  const allChunks = getTestChatRun(runId);
 
   if (!allChunks) {
-    return Response.json({ error: `Run ${runId} not found` }, { status: 404 });
+    return Response.json(
+      { error: 'Run not found' },
+      { status: 404, headers: { 'Cache-Control': 'no-store' } },
+    );
   }
 
   // Resolve negative startIndex from the tail
@@ -41,7 +44,7 @@ export async function GET(
   return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'no-store',
       Connection: 'keep-alive',
       'x-workflow-run-id': runId,
       'x-workflow-stream-tail-index': String(tailIndex),
