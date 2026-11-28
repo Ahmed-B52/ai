@@ -1,6 +1,7 @@
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
 import { describe, expect, it } from 'vitest';
 import { DeepInfraImageModel } from './deepinfra-image-model';
+import { createDeepInfra } from './deepinfra-provider';
 import type { FetchFunction } from '@ai-sdk/provider-utils';
 
 const prompt = 'A cute baby sea otter';
@@ -298,11 +299,28 @@ describe('DeepInfraImageModel', () => {
       );
     });
 
-    it('should send edit request with files and mask', async () => {
+    it('should send files and mask only to the configured edit origin', async () => {
       const imageData = new Uint8Array([137, 80, 78, 71]);
       const maskData = new Uint8Array([255, 255, 255, 0]);
 
-      const result = await editModel.doGenerate({
+      const model = createDeepInfra({
+        baseURL: 'https://inference.example.com:8443/inference/proxy/',
+        apiKey: 'test-key',
+        fetch: async (input, init) => {
+          const request = new Request(input, init);
+          expect(request.url).toBe(
+            'https://inference.example.com:8443/inference/proxy/openai/images/edits',
+          );
+          expect(request.headers.get('authorization')).toBe('Bearer test-key');
+          const form = await request.formData();
+          expect(form.get('prompt')).toBe('Add a flamingo to the pool');
+          expect(form.get('image')).toBeInstanceOf(Blob);
+          expect(form.get('mask')).toBeInstanceOf(Blob);
+          return Response.json({ data: [{ b64_json: 'edited-image-base64' }] });
+        },
+      }).image('black-forest-labs/FLUX.1-Kontext-dev');
+
+      const result = await model.doGenerate({
         prompt: 'Add a flamingo to the pool',
         files: [
           {
@@ -324,9 +342,6 @@ describe('DeepInfraImageModel', () => {
       });
 
       expect(result.images).toStrictEqual(['edited-image-base64']);
-      expect(editServer.calls[0].requestUrl).toBe(
-        'https://edit.example.com/openai/images/edits',
-      );
     });
 
     it('should send edit request with multiple images', async () => {
