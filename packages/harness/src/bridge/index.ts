@@ -158,7 +158,7 @@ export interface RunBridgeOptions<TStart extends { type: 'start' }> {
   onDetach?(): unknown | Promise<unknown>;
   /** WS port. Defaults to `BRIDGE_WS_PORT` env (0 = OS-assigned). */
   port?: number;
-  /** Auth token. Defaults to `BRIDGE_CHANNEL_TOKEN` env. */
+  /** Auth token. Defaults to `BRIDGE_CHANNEL_TOKEN` env. Must not be empty. */
   token?: string;
   /** Called with the bound port once the server is listening. */
   onListening?(port: number): void;
@@ -207,7 +207,13 @@ export async function runBridge<TStart extends { type: 'start' }>(
   options: RunBridgeOptions<TStart>,
 ): Promise<BridgeHandle> {
   const { bridgeType, bridgeStateDir, onStart, onDetach } = options;
-  const expectedToken = options.token ?? procEnv.BRIDGE_CHANNEL_TOKEN ?? '';
+  const expectedToken = options.token ?? procEnv.BRIDGE_CHANNEL_TOKEN;
+  if (!expectedToken) {
+    throw new Error(
+      'Bridge authentication requires a nonempty token option or BRIDGE_CHANNEL_TOKEN.',
+    );
+  }
+
   const bridgeWsPort =
     options.port ?? parseInt(procEnv.BRIDGE_WS_PORT ?? '0', 10);
 

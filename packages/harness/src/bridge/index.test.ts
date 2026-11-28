@@ -6,6 +6,7 @@ const TOKEN = 'test-token';
 const cleanups: Array<() => Promise<void> | void> = [];
 
 afterEach(async () => {
+  vi.unstubAllEnvs();
   while (cleanups.length) await cleanups.pop()!();
 });
 
@@ -78,6 +79,30 @@ function connect(port: number): Promise<Client> {
 }
 
 describe('runBridge', () => {
+  it.each([
+    { name: 'both sources are unset', token: undefined, envToken: undefined },
+    { name: 'the environment token is empty', token: undefined, envToken: '' },
+    { name: 'the explicit token is empty', token: '', envToken: TOKEN },
+  ])('rejects before listening when $name', async ({ token, envToken }) => {
+    vi.stubEnv('BRIDGE_CHANNEL_TOKEN', envToken);
+    const onListening = vi.fn();
+    const startup = runBridge({
+      bridgeType: 'test',
+      bridgeStateDir: `${process.env.TMPDIR ?? '/tmp'}/harness-bridge-missing-token`,
+      port: 0,
+      token,
+      onStart: async () => {},
+      onListening,
+    }).then(handle => {
+      cleanups.push(() => handle.close());
+    });
+
+    await expect(startup).rejects.toThrow(
+      'Bridge authentication requires a nonempty token',
+    );
+    expect(onListening).not.toHaveBeenCalled();
+  });
+
   it('rejects when the requested port is already in use', async () => {
     const handle = await startBridge(async () => {});
 
@@ -93,12 +118,19 @@ describe('runBridge', () => {
     ).rejects.toMatchObject({ code: 'EADDRINUSE' });
   });
 
-  it('greets with bridge-hello and stamps a monotonic seq on emitted events', async () => {
-    const handle = await startBridge(async (_start, turn) => {
-      turn.emit({ type: 'text-delta', delta: 'a' });
-      turn.emit({ type: 'text-delta', delta: 'b' });
-      turn.emit({ type: 'finish' });
+  it('authenticates with the environment token and stamps a monotonic seq on emitted events', async () => {
+    vi.stubEnv('BRIDGE_CHANNEL_TOKEN', TOKEN);
+    const handle = await runBridge({
+      bridgeType: 'test',
+      bridgeStateDir: `${process.env.TMPDIR ?? '/tmp'}/harness-bridge-env-token`,
+      port: 0,
+      onStart: async (_start, turn) => {
+        turn.emit({ type: 'text-delta', delta: 'a' });
+        turn.emit({ type: 'text-delta', delta: 'b' });
+        turn.emit({ type: 'finish' });
+      },
     });
+    cleanups.push(() => handle.close());
     const client = await connect(handle.port);
 
     const hello = await client.waitFor(f => f.type === 'bridge-hello');
