@@ -4,6 +4,20 @@ import { resolveClaudeCodeEnv } from './claude-code-auth';
 const noHelper = () => undefined;
 
 describe('resolveClaudeCodeEnv', () => {
+  it('does not resolve host credentials for an external broker', () => {
+    const readApiKeyHelper = vi.fn();
+    const env = resolveClaudeCodeEnv(
+      { proxy: { baseUrl: 'https://broker.example.com' } },
+      {
+        ANTHROPIC_API_KEY: 'test-anthropic-key',
+        AI_GATEWAY_API_KEY: 'test-gateway-key',
+      },
+      { readApiKeyHelper },
+    );
+    expect(env).toEqual({ ANTHROPIC_BASE_URL: 'https://broker.example.com' });
+    expect(readApiKeyHelper).not.toHaveBeenCalled();
+  });
+
   it('uses explicit anthropic auth when given', () => {
     const env = resolveClaudeCodeEnv(
       { anthropic: { apiKey: 'sk-explicit' } },

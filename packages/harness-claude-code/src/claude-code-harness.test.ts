@@ -269,6 +269,84 @@ describe('createClaudeCode adapter', () => {
     await session.doDestroy();
   });
 
+  it('sends the gateway credential only to the sandbox broker', async () => {
+    const spawnEnvs: Array<Record<string, string | undefined>> = [];
+    const sandboxSession = fakeNetworkSandboxSessionForStartupSuccess({
+      bridgePortUrl: 'ws://127.0.0.1:1',
+      runs: [],
+      writes: [],
+      spawnEnvs,
+    });
+    const brokerModelCredentials = vi.fn(async () => {
+      expect(spawnEnvs).toHaveLength(0);
+    });
+    const harness = createClaudeCode({
+      auth: { gateway: { apiKey: 'test-gateway-key' } },
+    });
+    const session = await harness.doStart({
+      sessionId: 's1',
+      sandboxSession: { ...sandboxSession, brokerModelCredentials },
+      sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+    });
+
+    expect(brokerModelCredentials).toHaveBeenCalledWith(
+      expect.objectContaining({
+        hostname: 'ai-gateway.vercel.sh',
+        paths: ['/v1/messages', '/v1/messages/count_tokens'],
+        headers: { 'x-api-key': 'test-gateway-key' },
+      }),
+    );
+    expect(spawnEnvs[0]).toMatchObject({
+      ANTHROPIC_BASE_URL: 'https://ai-gateway.vercel.sh',
+      ANTHROPIC_API_KEY: 'ai-sdk-claude-code-sandbox',
+    });
+    expect(JSON.stringify(spawnEnvs[0])).not.toContain('test-gateway-key');
+    expect(spawnEnvs[0]).not.toHaveProperty('AI_GATEWAY_API_KEY');
+    await session.doDestroy();
+  });
+
+  it('fails before spawning when host credentials cannot be brokered', async () => {
+    const spawns: string[] = [];
+    const harness = createClaudeCode({
+      auth: { anthropic: { apiKey: 'test-anthropic-key' } },
+    });
+    await expect(
+      harness.doStart({
+        sessionId: 's1',
+        sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+          bridgePortUrl: 'ws://127.0.0.1:1',
+          runs: [],
+          spawns,
+          writes: [],
+        }),
+        sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+      }),
+    ).rejects.toThrow(/require a sandbox with credential brokering/);
+    expect(spawns).toHaveLength(0);
+  });
+
+  it('will not reattach to a legacy bridge that might hold host credentials', async () => {
+    const harness = createClaudeCode();
+    await expect(
+      harness.doStart({
+        sessionId: 's1',
+        sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+          bridgePortUrl: 'ws://127.0.0.1:1',
+          runs: [],
+          writes: [],
+        }),
+        sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+        resumeFrom: {
+          type: 'resume-session',
+          harnessId: 'claude-code',
+          specificationVersion: 'harness-v1',
+          data: { bridge: { port: 4319, token: 'legacy', lastSeenEventId: 0 } },
+        },
+      }),
+    ).rejects.toThrow(/predates credential isolation/);
+    expect(openCalls).toHaveLength(0);
+  });
+
   it('sends the structured thinking configuration to the bridge', async () => {
     const thinking = { type: 'enabled' as const, display: 'omitted' as const };
     const harness = createClaudeCode({ thinking });

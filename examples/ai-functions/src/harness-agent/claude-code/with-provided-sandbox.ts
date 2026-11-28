@@ -1,11 +1,18 @@
 import { HarnessAgent } from '@ai-sdk/harness/agent';
-import { claudeCode } from '@ai-sdk/harness-claude-code';
+import { createClaudeCode } from '@ai-sdk/harness-claude-code';
 import { createVercelSandbox } from '@ai-sdk/sandbox-vercel';
 import { Sandbox } from '@vercel/sandbox';
 import { printFullStream } from '../../lib/print-full-stream';
 import { run } from '../../lib/run';
 
 run(async () => {
+  const baseUrl = process.env.CLAUDE_CODE_AUTH_PROXY_URL;
+  if (!baseUrl) {
+    throw new Error(
+      'Set CLAUDE_CODE_AUTH_PROXY_URL to a trusted credential broker for this sandbox.',
+    );
+  }
+
   const sandbox = await Sandbox.create({
     runtime: 'node24',
     ports: [4000],
@@ -13,7 +20,7 @@ run(async () => {
   });
 
   const agent = new HarnessAgent({
-    harness: claudeCode,
+    harness: createClaudeCode({ auth: { proxy: { baseUrl } } }),
     sandbox: createVercelSandbox({ sandbox }),
   });
 

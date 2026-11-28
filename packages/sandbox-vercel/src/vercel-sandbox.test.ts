@@ -1,5 +1,6 @@
-import type { Sandbox } from '@vercel/sandbox';
+import type { NetworkPolicy, Sandbox } from '@vercel/sandbox';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { VercelNetworkSandboxSession } from './vercel-network-sandbox-session';
 import { createVercelSandbox } from './vercel-sandbox';
 
 const { createMock, getMock, getOrCreateMock } = vi.hoisted(() => ({
@@ -47,6 +48,106 @@ function makeMockSandbox(overrides: Partial<MockSpies> = {}) {
     spies: { domain, update, runCommand, stop, delete: deleteSandbox, routes },
   };
 }
+
+describe('model credential brokering', () => {
+  const options = {
+    hostname: 'api.example.com',
+    paths: ['/v1/messages'],
+    placeholder: { name: 'authorization', value: 'Bearer dummy' },
+    headers: { authorization: 'Bearer fake-host-token' },
+  };
+
+  function makeSession(networkPolicy?: NetworkPolicy, ownsLifecycle = true) {
+    const { sandbox } = makeMockSandbox();
+    const update = vi.fn();
+    vi.spyOn(sandbox, 'currentSession').mockReturnValue({
+      cwd: '/vercel/sandbox',
+      networkPolicy,
+      update,
+    } as unknown as ReturnType<Sandbox['currentSession']>);
+    return {
+      handle: new VercelNetworkSandboxSession({ sandbox, ownsLifecycle }),
+      update,
+    };
+  }
+
+  it('pins host and limits injection to matching requests in the live session', async () => {
+    const { handle, update } = makeSession('allow-all');
+    await handle.brokerModelCredentials(options);
+    expect(update).toHaveBeenCalledWith(
+      {
+        networkPolicy: {
+          allow: {
+            'api.example.com': [
+              {
+                match: {
+                  method: ['POST'],
+                  path: { exact: '/v1/messages' },
+                  headers: [
+                    {
+                      key: { exact: 'authorization' },
+                      value: { exact: 'Bearer dummy' },
+                    },
+                  ],
+                },
+                transform: [
+                  {
+                    headers: {
+                      authorization: 'Bearer fake-host-token',
+                      host: 'api.example.com',
+                    },
+                  },
+                ],
+              },
+            ],
+            '*': [],
+          },
+        },
+      },
+      { signal: undefined },
+    );
+  });
+
+  it('refreshes the credentials when resuming a session with redacted broker rules', async () => {
+    const { handle, update } = makeSession({
+      allow: {
+        'api.example.com': [
+          {
+            match: {
+              method: ['POST'],
+              path: { exact: '/v1/messages' },
+              headers: [
+                {
+                  key: { exact: 'authorization' },
+                  value: { exact: 'Bearer dummy' },
+                },
+              ],
+            },
+            transform: [
+              { headers: { authorization: '<redacted>', host: '<redacted>' } },
+            ],
+          },
+        ],
+        '*': [],
+      },
+    });
+    await handle.brokerModelCredentials(options);
+    expect(update).toHaveBeenCalledOnce();
+  });
+
+  it('rejects shared sandboxes and avoids overriding existing policies', async () => {
+    const shared = makeSession('allow-all', false);
+    const restricted = makeSession({ allow: ['api.example.com'] });
+    await expect(shared.handle.brokerModelCredentials(options)).rejects.toThrow(
+      /dedicated sandbox/,
+    );
+    await expect(
+      restricted.handle.brokerModelCredentials(options),
+    ).rejects.toThrow(/existing network policy/);
+    expect(shared.update).not.toHaveBeenCalled();
+    expect(restricted.update).not.toHaveBeenCalled();
+  });
+});
 
 describe('createVercelSandbox (wrap existing)', () => {
   it('produces a network sandbox session whose ports come from sandbox.routes', async () => {

@@ -1,10 +1,15 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
   HarnessCapabilityUnsupportedError,
   type HarnessV1NetworkPolicy,
   type HarnessV1NetworkSandboxSession,
 } from '@ai-sdk/harness';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
-import type { Sandbox, NetworkPolicy } from '@vercel/sandbox';
+import type {
+  Sandbox,
+  NetworkPolicy,
+  NetworkPolicyRule,
+} from '@vercel/sandbox';
 import { VercelSandboxSession } from './vercel-sandbox-session';
 
 const VERCEL_PROVIDER_ID = 'vercel-sandbox';
@@ -70,6 +75,72 @@ export class VercelNetworkSandboxSession
 
   setNetworkPolicy = async (policy: HarnessV1NetworkPolicy): Promise<void> => {
     await this.sandbox.update({ networkPolicy: toVercelPolicy(policy) });
+  };
+
+  brokerModelCredentials: NonNullable<
+    HarnessV1NetworkSandboxSession['brokerModelCredentials']
+  > = async ({ hostname, paths, placeholder, headers, abortSignal }) => {
+    const unsupported = (message: string) =>
+      new HarnessCapabilityUnsupportedError({
+        harnessId: VERCEL_PROVIDER_ID,
+        message,
+      });
+    if (!this.ownsLifecycle) {
+      throw unsupported(
+        'Model credential brokering requires a dedicated sandbox.',
+      );
+    }
+
+    const session = this.sandbox.currentSession();
+    const policy = session.networkPolicy;
+    const marker = {
+      key: { exact: placeholder.name },
+      value: { exact: placeholder.value },
+    };
+    const rules: NetworkPolicyRule[] = paths.map(path => ({
+      match: { method: ['POST'], path: { exact: path }, headers: [marker] },
+      transform: [{ headers: { ...headers, host: hostname } }],
+    }));
+    // Policy readback is incomplete and redacts secrets. Only replace the
+    // unrestricted policy or our own rules on a respawn in this session.
+    if (policy != null && policy !== 'allow-all') {
+      const allow = typeof policy === 'object' ? policy.allow : undefined;
+      const previous =
+        allow && !Array.isArray(allow) ? allow[hostname] : undefined;
+      if (
+        typeof policy !== 'object' ||
+        policy.subnets != null ||
+        !allow ||
+        Array.isArray(allow) ||
+        Object.keys(allow).length !== 2 ||
+        allow['*']?.length !== 0 ||
+        previous?.length !== rules.length ||
+        !rules.every(({ match }) =>
+          previous.some(
+            rule =>
+              rule.forwardURL == null &&
+              rule.transform?.length === 1 &&
+              isDeepStrictEqual(rule.match, match),
+          ),
+        )
+      ) {
+        throw unsupported(
+          'Model credential brokering cannot replace an existing network policy.',
+        );
+      }
+    }
+    try {
+      await session.update(
+        { networkPolicy: { allow: { [hostname]: rules, '*': [] } } },
+        { signal: abortSignal },
+      );
+    } catch {
+      abortSignal?.throwIfAborted();
+      // The SDK error may include the request body, which contains credentials.
+      throw unsupported(
+        'Failed to configure sandbox model credential brokering.',
+      );
+    }
   };
 
   setPorts = async (
