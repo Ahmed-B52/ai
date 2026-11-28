@@ -101,10 +101,39 @@ describe('createAnthropicAws', () => {
       );
     });
 
-    it('prefers the baseURL option over the default template', async () => {
+    it.each(['', '/', ':', 'us.west.2', 'us-west-2\n', 'a'.repeat(64)])(
+      'rejects an invalid default endpoint region (%j) before sending requests',
+      region => {
+        const fetchMock = createFetchMock();
+        const provider = createAnthropicAws({
+          region,
+          apiKey: 'test-api-key',
+          fetch: fetchMock,
+        });
+
+        expect(() => provider('claude-sonnet-4-6')).toThrow(
+          'AWS region must be a valid hostname label.',
+        );
+        expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects an invalid AWS_REGION for files and skills', () => {
+      vi.stubEnv('AWS_REGION', 'us.west.2');
+      const provider = createAnthropicAws({ apiKey: 'test-api-key' });
+
+      expect(() => provider.files()).toThrow(
+        'AWS region must be a valid hostname label.',
+      );
+      expect(() => provider.skills()).toThrow(
+        'AWS region must be a valid hostname label.',
+      );
+    });
+
+    it('uses an explicit baseURL without requiring a region for API key auth', async () => {
+      vi.stubEnv('AWS_REGION', undefined);
       const fetchMock = createFetchMock();
       const provider = createAnthropicAws({
-        region: 'us-west-2',
         workspaceId: 'wrkspc_test',
         apiKey: 'test-api-key',
         baseURL: 'https://proxy.example.com/v1/',
