@@ -167,6 +167,49 @@ describe('BrowserRealtimeTransport', () => {
     );
   });
 
+  it('drops disconnected and pending audio sends when a new socket opens', async () => {
+    const pending = Promise.withResolvers<string>();
+    const serializeClientEvent = vi.fn((event: { audio: string }) =>
+      event.audio === 'old' ? pending.promise : event.audio,
+    );
+    const transport = new BrowserRealtimeTransport({
+      model: {
+        getWebSocketConfig: ({ url }: { url: string }) => ({ url }),
+        serializeClientEvent,
+      } as never,
+      onServerEvent: vi.fn(),
+      onError: vi.fn(),
+      onClose: vi.fn(),
+    });
+
+    const connect = () => {
+      transport.connect({
+        token: 'token',
+        url: 'wss://example.com',
+        onOpen: vi.fn(),
+      });
+      const ws = MockWebSocket.instances.at(-1)!;
+      ws.open();
+      return ws;
+    };
+    const first = connect();
+    transport.sendEvent({ type: 'input-audio-append', audio: 'old' });
+    await Promise.resolve();
+    expect(serializeClientEvent).toHaveBeenCalledOnce();
+    transport.disconnect();
+    transport.sendEvent({ type: 'input-audio-append', audio: 'disconnected' });
+
+    const second = connect();
+    transport.sendEvent({ type: 'input-audio-append', audio: 'current' });
+    await flush();
+    expect(second.send).toHaveBeenCalledExactlyOnceWith('current');
+
+    pending.resolve('old');
+    await flush();
+    expect(first.send).not.toHaveBeenCalled();
+    expect(second.send).toHaveBeenCalledExactlyOnceWith('current');
+  });
+
   it('sends serialized strings and binary data without JSON encoding', async () => {
     const bytes = new Uint8Array([1, 2, 3]);
     const rawModel = {
