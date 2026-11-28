@@ -1649,16 +1649,10 @@ class DefaultStreamTextResult<
       // Re-enter the streamText tracing context after stream setup returns.
       const runInStreamTextTracingChannelContext = <T>(execute: () => T): T =>
         streamTextTracingChannelContext?.run(execute) ?? execute();
-      const runInTracingChannelSpanInStreamText =
+      const runInTracingChannelSpanInStreamText: TelemetryDispatcher['runInTracingChannelSpan'] =
         telemetryDispatcher.runInTracingChannelSpan == null
           ? undefined
-          : <T>(
-              options: Parameters<
-                NonNullable<TelemetryDispatcher['runInTracingChannelSpan']>
-              >[0] & {
-                execute: () => PromiseLike<T>;
-              },
-            ) =>
+          : options =>
               runInStreamTextTracingChannelContext(() =>
                 telemetryDispatcher.runInTracingChannelSpan!(options),
               );
@@ -2091,16 +2085,10 @@ class DefaultStreamTextResult<
             });
 
           // Create child spans under the current step context.
-          const runInTracingChannelSpanInStep =
+          const runInTracingChannelSpanInStep: TelemetryDispatcher['runInTracingChannelSpan'] =
             telemetryDispatcher.runInTracingChannelSpan == null
               ? undefined
-              : <T>(
-                  options: Parameters<
-                    NonNullable<TelemetryDispatcher['runInTracingChannelSpan']>
-                  >[0] & {
-                    execute: () => PromiseLike<T>;
-                  },
-                ) =>
+              : options =>
                   runInStepTracingChannelContext(() =>
                     telemetryDispatcher.runInTracingChannelSpan!(options),
                   );

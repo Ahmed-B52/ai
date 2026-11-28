@@ -660,7 +660,9 @@ export async function generateText<
     includeToolsContext: telemetry?.includeToolsContext,
   });
 
-  const runInTracingChannelSpan =
+  const runInTracingChannelSpan: NonNullable<
+    TelemetryDispatcher['runInTracingChannelSpan']
+  > =
     telemetryDispatcher.runInTracingChannelSpan ??
     (async <T>({ execute }: { execute: () => PromiseLike<T> }) =>
       await execute());
@@ -857,6 +859,7 @@ export async function generateText<
           await runInTracingChannelSpan({
             type: 'step',
             event: { callId, stepNumber },
+            mapResult: telemetryDispatcher.restrictStep,
             execute: async () => {
               const accumulatedResponseMessages = [
                 ...initialResponseMessages,
@@ -1539,6 +1542,10 @@ export async function generateText<
     type: 'generateText',
     event: generateTextStartEvent,
     execute: executeGenerateText,
+    mapResult: result =>
+      Object.assign(Object.create(Object.getPrototypeOf(result)), result, {
+        steps: result.steps.map(telemetryDispatcher.restrictStep),
+      }),
   });
 }
 
