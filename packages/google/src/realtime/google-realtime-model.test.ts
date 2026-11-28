@@ -128,6 +128,21 @@ describe('GoogleRealtimeModel', () => {
       );
     });
 
+    it('rejects an unsupported base URL before requesting a token', async () => {
+      const mockFetch = vi.fn();
+      const model = new GoogleRealtimeModel('gemini-2.0-flash-live-001', {
+        provider: 'google.realtime',
+        baseURL: 'ftp://proxy.example.com/google/v1beta',
+        headers: () => ({ 'x-goog-api-key': 'test-key' }),
+        fetch: mockFetch,
+      });
+
+      await expect(model.doCreateClientSecret({})).rejects.toThrow(
+        'Google Live baseURL must use http, https, ws, or wss.',
+      );
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
     it('enables output audio transcription when configured', async () => {
       const mockFetch = vi.fn().mockResolvedValue({
         ok: true,
