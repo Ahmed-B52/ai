@@ -10,7 +10,21 @@ npm i @ai-sdk/harness-codex @ai-sdk/harness @ai-sdk/sandbox-vercel
 
 The bridge installs `@openai/codex-sdk` (and the `codex` CLI it depends on) inside the sandbox the first time the session starts.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:d2843632e23d98af805f97fa4e5e72198a72de9d9393622bec6956b89597ce02 -->
+
+## Provider credential isolation
+
+Host provider credentials are injected outside the command sandbox for the model API routes used by this adapter. Sandbox processes receive only placeholder credentials. Use a dedicated sandbox created by `createVercelSandbox` or a provider that implements `configureModelCredential`. A wrapped Vercel sandbox does not support this capability.
+
+If you configure a restricted Vercel network policy, include the exact HTTPS model hostname in the domain allowlist without existing request rules for that hostname. Commands in the sandbox can still make requests to the brokered model API routes and consume model quota. Use a provider credential with an appropriate quota and scope.
+
+Sessions created before credential brokering was added cannot be resumed. Destroy old sandboxes and rotate any provider credentials previously passed to them.
+
 ## Usage
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ```ts
 import { HarnessAgent } from '@ai-sdk/harness/agent';

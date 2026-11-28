@@ -46,14 +46,23 @@ function parseArgs(rawArgs: string[]): Record<string, string> {
 // Always drive the Anthropic client. Through the gateway, models keep their
 // `creator/model` slug (gateway translates); direct Anthropic wants the bare id.
 function buildModel(rawModel: string | undefined) {
-  if (!rawModel) return undefined;
   const baseUrl = procEnv.ANTHROPIC_BASE_URL;
-  const model = baseUrl ? rawModel : rawModel.replace(/^anthropic[/:]/, '');
+  const usesGateway = procEnv.AI_SDK_HARNESS_USE_AI_GATEWAY === '1';
+  if (!rawModel && !baseUrl) return undefined;
+  // Match the default model of the pinned Deep Agents runtime when the
+  // custom endpoint requires constructing its model client here.
+  const model = rawModel
+    ? baseUrl
+      ? rawModel
+      : rawModel.replace(/^anthropic[/:]/, '')
+    : usesGateway
+      ? 'anthropic/claude-sonnet-4-6'
+      : 'claude-sonnet-4-6';
   return new ChatAnthropic({
     model,
     ...(procEnv.ANTHROPIC_API_KEY ? { apiKey: procEnv.ANTHROPIC_API_KEY } : {}),
     ...(baseUrl ? { anthropicApiUrl: baseUrl } : {}),
-    ...(procEnv.AI_GATEWAY_API_KEY && HARNESS_CLIENT_APP
+    ...(usesGateway && HARNESS_CLIENT_APP
       ? {
           clientOptions: {
             defaultHeaders: {

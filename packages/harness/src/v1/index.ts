@@ -34,6 +34,7 @@ export type {
   HarnessV1ResumeSessionState,
 } from './harness-v1-lifecycle-state';
 export type {
+  HarnessV1ModelCredential,
   HarnessV1NetworkPolicy,
   HarnessV1NetworkSandboxSession,
 } from './harness-v1-network-sandbox-session';

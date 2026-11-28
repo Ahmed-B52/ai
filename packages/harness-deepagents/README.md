@@ -56,7 +56,21 @@ createDeepAgents({
 });
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:8548ff9c7b058c41310705d01c3dbbad0305e9d91efc8dd2644611f858d7819b -->
+
+## Provider credential isolation
+
+Host provider credentials are injected outside the command sandbox for the model API routes used by this adapter. Sandbox processes receive only placeholder credentials. Use a dedicated sandbox created by `createVercelSandbox` or a provider that implements `configureModelCredential`. A wrapped Vercel sandbox does not support this capability.
+
+If you configure a restricted Vercel network policy, include the exact HTTPS model hostname in the domain allowlist without existing request rules for that hostname. Commands in the sandbox can still make requests to the brokered model API routes and consume model quota. Use a provider credential with an appropriate quota and scope.
+
+Sessions created before credential brokering was added cannot be resumed. Destroy old sandboxes and rotate any provider credentials previously passed to them.
+
 ## Built-in tools
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 | Common name | Native (LangGraph) tool |
 | ----------- | ----------------------- |

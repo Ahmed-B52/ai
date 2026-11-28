@@ -242,7 +242,7 @@ describe('codex adapter — instructions gating', () => {
         type: 'resume-session',
         harnessId: 'codex',
         specificationVersion: 'harness-v1',
-        data: { threadId: 'thread-abc' },
+        data: { isolatedModelCredentials: true, threadId: 'thread-abc' },
       },
     });
 
@@ -273,6 +273,7 @@ describe('codex adapter — attach replay mode', () => {
         harnessId: 'codex',
         specificationVersion: 'harness-v1',
         data: {
+          isolatedModelCredentials: true,
           threadId: 'thread-abc',
           bridge: {
             port: 4317,
@@ -304,6 +305,7 @@ describe('codex adapter — attach replay mode', () => {
         harnessId: 'codex',
         specificationVersion: 'harness-v1',
         data: {
+          isolatedModelCredentials: true,
           threadId: 'thread-abc',
           bridge: {
             port: 4317,
@@ -320,6 +322,7 @@ describe('codex adapter — attach replay mode', () => {
   it('marks detach as parked and suspend as replayable', async () => {
     const detached = await (await startSession()).doDetach();
     expect(detached.type).toBe('resume-session');
+    expect(detached.data).toMatchObject({ isolatedModelCredentials: true });
     expect(
       (
         detached.data as {
@@ -332,6 +335,7 @@ describe('codex adapter — attach replay mode', () => {
 
     const suspended = await (await startSession()).doSuspendTurn();
     expect(suspended.type).toBe('continue-turn');
+    expect(suspended.data).toMatchObject({ isolatedModelCredentials: true });
     expect(
       (
         suspended.data as {

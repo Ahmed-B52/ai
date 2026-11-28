@@ -111,6 +111,84 @@ function fakeNetworkSandboxSessionForStartupSuccess({
 }
 
 describe('createCodex adapter', () => {
+  it('brokers host credentials before spawning a bridge with only placeholder auth', async () => {
+    const spawns: string[] = [];
+    const spawnEnvs: Array<Record<string, string | undefined>> = [];
+    const sandbox = fakeNetworkSandboxSessionForStartupSuccess({
+      bridgePortUrl: 'ws://127.0.0.1:1',
+      runs: [],
+      spawns,
+      spawnEnvs,
+      writes: [],
+    });
+    const harness = createCodex({
+      auth: {
+        gateway: { apiKey: 'fixture-key', baseUrl: 'https://gateway.example' },
+      },
+    });
+    const start = {
+      sessionId: 's1',
+      sessionWorkDir: '/workspace',
+      sandboxSession: sandbox,
+    };
+
+    await expect(harness.doStart(start)).rejects.toThrow(
+      'credential brokering',
+    );
+    expect(spawns).toHaveLength(0);
+
+    const configureModelCredential = vi.fn(async () => {
+      expect(spawns).toHaveLength(0);
+    });
+    const session = await harness.doStart({
+      ...start,
+      sandboxSession: { ...sandbox, configureModelCredential },
+    });
+    expect(configureModelCredential).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseUrl: 'https://gateway.example/v1',
+        headers: { authorization: 'Bearer fixture-key' },
+      }),
+      expect.anything(),
+    );
+    expect(spawnEnvs).toHaveLength(1);
+    expect(JSON.stringify(spawnEnvs)).not.toContain('fixture-');
+    expect(spawnEnvs[0]).not.toHaveProperty('AI_GATEWAY_API_KEY');
+    expect(spawnEnvs[0]?.CODEX_API_KEY).toBe('sandbox-brokered');
+    await session.doDestroy();
+  });
+
+  it('rejects legacy resume state before contacting an existing bridge', async () => {
+    const harness = createCodex();
+    const spawns: string[] = [];
+    const spawnEnvs: Array<Record<string, string | undefined>> = [];
+    const sandbox = fakeNetworkSandboxSessionForStartupSuccess({
+      bridgePortUrl: 'ws://127.0.0.1:1',
+      runs: [],
+      spawns,
+      spawnEnvs,
+      writes: [],
+    });
+    const getPortUrl = vi.fn(sandbox.getPortUrl);
+    await expect(
+      harness.doStart({
+        sessionId: 's1',
+        sessionWorkDir: '/workspace',
+        sandboxSession: { ...sandbox, getPortUrl },
+        resumeFrom: {
+          type: 'resume-session',
+          harnessId: 'codex',
+          specificationVersion: 'harness-v1',
+          data: {
+            bridge: { port: 4319, token: 'old-token', lastSeenEventId: 0 },
+          },
+        },
+      }),
+    ).rejects.toThrow('isolatedModelCredentials');
+    expect(getPortUrl).not.toHaveBeenCalled();
+    expect(spawns).toHaveLength(0);
+  });
+
   it('declares the harness id and builtin tools', () => {
     const harness = createCodex();
     expect(harness.harnessId).toBe('codex');

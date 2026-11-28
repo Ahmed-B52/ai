@@ -140,6 +140,14 @@ async function runTurn(start: StartMessage, turn: BridgeTurn): Promise<void> {
         env_key: 'CODEX_API_KEY',
         wire_api: 'responses',
         supports_websockets: false,
+        ...(!hasGatewayAuth
+          ? {
+              env_http_headers: {
+                'OpenAI-Organization': 'OPENAI_ORGANIZATION',
+                'OpenAI-Project': 'OPENAI_PROJECT',
+              },
+            }
+          : {}),
         ...(hasGatewayAuth && HARNESS_CLIENT_APP
           ? {
               http_headers: {

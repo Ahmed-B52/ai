@@ -239,6 +239,61 @@ describe('createVercelSandbox (create from scratch)', () => {
     )[Symbol.for('ai-sdk.harness.vercel-template-snapshots')]?.clear();
   });
 
+  it('brokers credentials only on matching model routes in the active session', async () => {
+    const { sandbox, spies } = makeMockSandbox();
+    const updateNetworkPolicy = vi.fn(async () => {});
+    createMock.mockResolvedValueOnce({
+      ...sandbox,
+      networkPolicy: { allow: ['model.example', 'npm.example'] },
+      updateNetworkPolicy,
+    });
+    const session = await createVercelSandbox().createSession();
+    const credential = {
+      baseUrl: 'https://model.example/v1/',
+      routes: [{ method: 'POST', path: '/responses' }] as const,
+      headers: { authorization: 'Bearer fixture-key' },
+    };
+
+    await expect(
+      session.configureModelCredential!({
+        ...credential,
+        baseUrl: 'https://other.example',
+      }),
+    ).rejects.toThrow('explicit model host');
+    await expect(
+      session.configureModelCredential!({
+        ...credential,
+        baseUrl: 'http://model.example',
+      }),
+    ).rejects.toThrow('HTTPS');
+    expect(updateNetworkPolicy).not.toHaveBeenCalled();
+
+    await session.configureModelCredential!(credential);
+    expect(updateNetworkPolicy).toHaveBeenCalledWith(
+      {
+        allow: {
+          'model.example': [
+            {
+              match: { method: ['POST'], path: { exact: '/v1/responses' } },
+              transform: [
+                {
+                  headers: {
+                    authorization: 'Bearer fixture-key',
+                    host: 'model.example',
+                  },
+                },
+              ],
+            },
+          ],
+          'npm.example': [],
+        },
+      },
+      undefined,
+    );
+    expect(spies.update).not.toHaveBeenCalled();
+    expect(spies.runCommand).not.toHaveBeenCalled();
+  });
+
   it('applies a 30 minute default timeout when none is provided', async () => {
     const { sandbox } = makeMockSandbox();
     createMock.mockResolvedValueOnce(sandbox);

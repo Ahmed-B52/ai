@@ -171,9 +171,9 @@ const deepAgentsBridgeCoordsSchema = z.object({
   sandboxId: z.string().optional(),
 });
 const deepAgentsResumeStateSchema = z.object({
+  isolatedModelCredentials: z.literal(true),
   bridge: deepAgentsBridgeCoordsSchema.optional(),
 });
-type DeepAgentsBridgeCoords = z.infer<typeof deepAgentsBridgeCoordsSchema>;
 
 export function createDeepAgents(
   settings: DeepAgentsHarnessSettings = {},
@@ -224,10 +224,16 @@ export function createDeepAgents(
       const lifecycleState = startOpts.continueFrom ?? startOpts.resumeFrom;
       const isResume = lifecycleState != null;
       const isContinue = startOpts.continueFrom != null;
-      const coords =
-        isResume && typeof lifecycleState?.data === 'object'
-          ? (lifecycleState.data as { bridge?: DeepAgentsBridgeCoords }).bridge
-          : undefined;
+      const resumeData = lifecycleState
+        ? deepAgentsResumeStateSchema.parse(lifecycleState.data)
+        : undefined;
+      const modelEnv = await configureModelAuth(
+        sandboxSession,
+        settings.auth,
+        startOpts.abortSignal,
+      );
+
+      const coords = resumeData?.bridge;
 
       const workDir = startOpts.sessionWorkDir;
       const sessionDataDir = `${sandboxSession.defaultWorkingDirectory}/.agent-runs/${startOpts.sessionId}`;
@@ -307,7 +313,7 @@ export function createDeepAgents(
       }
 
       const env = {
-        ...resolveDeepAgentsEnv({ auth: settings.auth }),
+        ...modelEnv,
         AI_SDK_HARNESS_CLIENT_APP: DEEPAGENTS_CLIENT_APP,
         BRIDGE_CHANNEL_TOKEN: token,
         BRIDGE_WS_PORT: String(port),
@@ -690,6 +696,7 @@ function createSession({
         harnessId: 'deepagents',
         specificationVersion: 'harness-v1',
         data: {
+          isolatedModelCredentials: true,
           bridge: {
             port: bridgePort,
             token: bridgeToken,
@@ -714,6 +721,7 @@ function createSession({
         harnessId: 'deepagents',
         specificationVersion: 'harness-v1',
         data: {
+          isolatedModelCredentials: true,
           bridge: {
             port: bridgePort,
             token: bridgeToken,
@@ -738,7 +746,7 @@ function createSession({
         type: 'resume-session',
         harnessId: 'deepagents',
         specificationVersion: 'harness-v1',
-        data: {},
+        data: { isolatedModelCredentials: true },
       };
       return payload;
     },
@@ -796,4 +804,50 @@ function extractUserText(prompt: HarnessV1Prompt): string {
     parts.push(part.text);
   }
   return parts.join('\n\n');
+}
+
+async function configureModelAuth(
+  sandbox: HarnessV1NetworkSandboxSession,
+  auth: DeepAgentsAuthOptions | undefined,
+  abortSignal: AbortSignal | undefined,
+): Promise<Record<string, string>> {
+  const {
+    ANTHROPIC_API_KEY: apiKey,
+    ANTHROPIC_AUTH_TOKEN: authToken,
+    AI_GATEWAY_API_KEY: gatewayKey,
+    ...env
+  } = resolveDeepAgentsEnv({ auth });
+  if (!apiKey && !authToken) return env;
+  if (!sandbox.configureModelCredential) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId: 'deepagents',
+      message:
+        'Host model credentials require a sandbox provider with credential brokering.',
+    });
+  }
+  const headers: Record<string, string> = gatewayKey
+    ? { authorization: `Bearer ${gatewayKey}` }
+    : {
+        ...(apiKey ? { 'x-api-key': apiKey } : {}),
+        ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
+      };
+  await sandbox.configureModelCredential(
+    {
+      baseUrl: env.ANTHROPIC_BASE_URL ?? 'https://api.anthropic.com',
+      routes: [
+        { method: 'POST', path: '/v1/messages' },
+        { method: 'POST', path: '/v1/messages/count_tokens' },
+      ],
+      headers,
+    },
+    { abortSignal },
+  );
+  return {
+    ...env,
+    ...(apiKey && !gatewayKey ? { ANTHROPIC_API_KEY: 'sandbox-brokered' } : {}),
+    ...(authToken || gatewayKey
+      ? { ANTHROPIC_AUTH_TOKEN: 'sandbox-brokered' }
+      : {}),
+    ...(gatewayKey ? { AI_SDK_HARNESS_USE_AI_GATEWAY: '1' } : {}),
+  };
 }
