@@ -51,6 +51,71 @@ describe('parseKey', () => {
 });
 
 describe('TerminalRenderer', () => {
+  it('renders pasted controls as inert display text without changing the submitted prompt', async () => {
+    const input = createInput();
+    const output = createOutput();
+    const renderer = new TerminalRenderer({ input, output });
+    const pasted = 'first\x1b\x07\r\nsecond\tline\u009b!';
+    const promptPromise = renderer.readPrompt({ title: 'Test\nSession' });
+
+    input.emit('data', Buffer.from(pasted));
+    expect(stripAnsi(output.text())).toContain('│ > first second    line!█');
+    expect(output.text()).toContain('┌ Test Session ');
+
+    input.emit('data', Buffer.from('\r'));
+    await expect(promptPromise).resolves.toBe(pasted);
+    expect(stripAnsi(output.text())).toContain('│ │ first ');
+    expect(stripAnsi(output.text())).toContain('│ │ second    line!');
+  });
+
+  it('filters control characters from streamed content before applying Markdown styles', async () => {
+    const output = createOutput();
+    const renderer = new TerminalRenderer({ input: createInput(), output });
+
+    await renderer.renderStream(
+      createStream(['**hé\x1b', '\x07llo**\r\nnext\u0090 line\x7f!']),
+      { waitForExit: false },
+    );
+
+    expect(output.text()).toContain('\x1b[1mhéllo\x1b[22m');
+    expect(stripAnsi(output.text())).toContain('│ │ next line!');
+    expect(stripAnsi(output.text())).not.toContain('\x1b');
+  });
+
+  it('filters tool titles, values, and stream errors before writing frames', async () => {
+    const output = createOutput();
+    output.rows = 24;
+    const renderer = new TerminalRenderer({ input: createInput(), output });
+
+    await renderer.renderStream(
+      {
+        uiMessageStream: (async function* (): AsyncIterable<UIMessageChunk> {
+          yield {
+            type: 'tool-input-available',
+            toolCallId: 'call-1',
+            toolName: 'weather',
+            title: 'Weather\nRe\x1bport',
+            input: 'Ber\x08lin',
+          };
+          yield {
+            type: 'tool-output-available',
+            toolCallId: 'call-1',
+            output: 'Sun\u009dny',
+          };
+          yield { type: 'error', errorText: 'Connection\x07 lost' };
+        })(),
+      },
+      { waitForExit: false },
+    );
+
+    const rendered = stripAnsi(output.text());
+    expect(rendered).toContain('╭ Tool · Weather Report');
+    expect(rendered).toContain('│ │ Berlin');
+    expect(rendered).toContain('│ │ Sunny');
+    expect(rendered).toContain('│ │ Connection lost');
+    expect(rendered).not.toContain('\x1b');
+  });
+
   it('reads a prompt from the pinned input box', async () => {
     const input = createInput();
     const output = createOutput();
@@ -581,6 +646,7 @@ describe('TerminalRenderer', () => {
         approvalId: 'approval-1',
         toolCallId: 'call-1',
         toolName: 'shell',
+        title: 'Run\r\nco\x1bmmand',
         input: { command: 'date' },
         messageId: 'message-1',
         partIndex: 0,
@@ -588,7 +654,7 @@ describe('TerminalRenderer', () => {
       { title: 'Test' },
     );
 
-    expect(stripAnsi(output.text())).toContain('Approve tool shell? y/n');
+    expect(stripAnsi(output.text())).toContain('Approve tool Run command? y/n');
 
     input.emit('data', Buffer.from('y'));
 
