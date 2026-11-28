@@ -11,6 +11,8 @@ import {
   isCustomReasoning,
   convertBase64ToUint8Array,
   detectMediaType,
+  downloadBlob,
+  DownloadError,
   generateId,
   getTopLevelMediaType,
   isFullMediaType,
@@ -33,6 +35,8 @@ import {
 } from './prodia-api';
 import { prodiaLanguageModelOptionsSchema } from './prodia-language-model-options';
 import type { ProdiaLanguageModelId } from './prodia-language-model-settings';
+
+const MAX_IMAGE_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 
 export class ProdiaLanguageModel implements LanguageModelV4 {
   readonly specificationVersion = 'v4';
@@ -165,25 +169,35 @@ export class ProdiaLanguageModel implements LanguageModelV4 {
                 } else {
                   imageBytes = convertBase64ToUint8Array(part.data.data);
                 }
+                imageMediaType = isFullMediaType(part.mediaType)
+                  ? part.mediaType
+                  : (detectMediaType({
+                      data: imageBytes,
+                      topLevelType: 'image',
+                    }) ?? imageMediaType);
                 break;
               }
               case 'url': {
-                const fetchFn = this.config.fetch ?? globalThis.fetch;
-                const response = await fetchFn(part.data.url.toString());
-                const arrayBuffer = await response.arrayBuffer();
-                imageBytes = new Uint8Array(arrayBuffer);
-                break;
-              }
-            }
-            if (isFullMediaType(part.mediaType)) {
-              imageMediaType = part.mediaType;
-            } else if (imageBytes !== undefined) {
-              const detected = detectMediaType({
-                data: imageBytes,
-                topLevelType: getTopLevelMediaType(part.mediaType),
-              });
-              if (detected !== undefined) {
+                const url = part.data.url.toString();
+                // Use the default guarded transport, including Node's DNS checks.
+                const blob = await downloadBlob(url, {
+                  abortSignal: options.abortSignal,
+                  maxBytes: MAX_IMAGE_DOWNLOAD_BYTES,
+                });
+                imageBytes = new Uint8Array(await blob.arrayBuffer());
+                const detected = detectMediaType({
+                  data: imageBytes,
+                  topLevelType: 'image',
+                });
+                if (detected === undefined) {
+                  throw new DownloadError({
+                    url,
+                    message:
+                      'Downloaded file does not have a recognized image signature.',
+                  });
+                }
                 imageMediaType = detected;
+                break;
               }
             }
             break;
