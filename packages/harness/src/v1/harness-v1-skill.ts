@@ -17,7 +17,8 @@ export type HarnessV1Skill = {
 
   /**
    * Additional files that belong to this skill. Adapters with native skill
-   * directories materialize these next to `SKILL.md`; adapters without native
+   * directories materialize these next to `SKILL.md`, which is reserved for
+   * the generated skill entrypoint. Adapters without native
    * skill files include them with the skill content.
    */
   readonly files?: ReadonlyArray<HarnessV1SkillFile>;

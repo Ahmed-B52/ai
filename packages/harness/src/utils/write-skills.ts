@@ -1,5 +1,6 @@
 import path from 'node:path';
 import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import { stringify } from 'yaml';
 import type { HarnessV1Skill } from '../v1';
 import { shellQuote } from './shell-quote';
 
@@ -114,6 +115,9 @@ function normalizeSkillFilePath({
       : path.posix.normalize(filePath);
   const invalid =
     normalized === '' ||
+    // Check the effective path in both modes, including on case-insensitive
+    // filesystems. Supporting files cannot replace the generated entrypoint.
+    /^skill\.md(?:\/|$)/i.test(path.posix.normalize(normalized)) ||
     (mode === 'relative' && normalized === '.') ||
     normalized.startsWith('../') ||
     normalized.includes('/../') ||
@@ -136,6 +140,15 @@ function renderSkillFile({
   skill: HarnessV1Skill;
   trailingNewline: boolean;
 }): string {
-  const content = `---\nname: ${skill.name}\ndescription: ${skill.description}\n---\n\n${skill.content}`;
+  const frontmatter = stringify(
+    { name: skill.name, description: skill.description },
+    {
+      defaultKeyType: 'PLAIN',
+      defaultStringType: 'QUOTE_DOUBLE',
+      doubleQuotedAsJSON: true,
+      lineWidth: 0,
+    },
+  );
+  const content = `---\n${frontmatter}---\n\n${skill.content}`;
   return trailingNewline ? `${content}\n` : content;
 }

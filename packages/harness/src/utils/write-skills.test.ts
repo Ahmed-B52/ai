@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Experimental_SandboxSession } from '@ai-sdk/provider-utils';
+import { parse } from 'yaml';
 import { writeSkills } from './write-skills';
 
 function makeSandbox({
@@ -43,7 +44,7 @@ describe('writeSkills', () => {
       {
         path: '/home/user/.agents/skills/demo/SKILL.md',
         content:
-          '---\nname: demo\ndescription: Demo skill.\n---\n\nUse reference.md.',
+          '---\nname: "demo"\ndescription: "Demo skill."\n---\n\nUse reference.md.',
       },
       {
         path: '/home/user/.agents/skills/demo/reference.md',
@@ -51,6 +52,53 @@ describe('writeSkills', () => {
       },
     ]);
   });
+
+  it('keeps metadata as strings, including YAML syntax and delimiter lines', async () => {
+    const writes: Array<{ path: string; content: string }> = [];
+    const name = '123';
+    const description = 'Notes: "quoted" # text\r\nextra: true\n---\nLast line';
+    const content = 'Use reference.md.';
+
+    await writeSkills({
+      sandbox: makeSandbox({ runs: [], writes }),
+      rootDir: '/skills',
+      skills: [{ name, description, content }],
+    });
+
+    const [, frontmatter, body] = writes[0].content.split(/^---\n/m);
+    expect(parse(frontmatter)).toEqual({ name, description });
+    expect(body).toBe(`\n${content}`);
+  });
+
+  it.each([
+    { filePathMode: 'relative', filePath: 'refs/../SKILL.md' },
+    { filePathMode: 'relative', filePath: 'skill.md' },
+    { filePathMode: 'strip-leading-slashes', filePath: '/./SKILL.md' },
+  ] as const)(
+    'rejects reserved skill paths: $filePath',
+    async ({ filePathMode, filePath }) => {
+      const runs: string[] = [];
+      const writes: Array<{ path: string; content: string }> = [];
+
+      await expect(
+        writeSkills({
+          sandbox: makeSandbox({ runs, writes }),
+          rootDir: '/skills',
+          filePathMode,
+          skills: [
+            {
+              name: 'demo',
+              description: 'Demo.',
+              content: 'Demo.',
+              files: [{ path: filePath, content: '# Reference' }],
+            },
+          ],
+        }),
+      ).rejects.toThrow('Invalid skill file path');
+      expect(runs).toEqual([]);
+      expect(writes).toEqual([]);
+    },
+  );
 
   it('validates all skill paths before writing', async () => {
     const runs: string[] = [];
