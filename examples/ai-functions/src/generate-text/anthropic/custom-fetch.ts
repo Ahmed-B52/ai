@@ -3,10 +3,9 @@ import { generateText } from 'ai';
 import { run } from '../../lib/run';
 
 const anthropic = createAnthropic({
-  // example fetch wrapper that logs the input to the API call:
+  // Log the request URL and body. Headers can contain credentials.
   fetch: async (url, options) => {
     console.log('URL', url);
-    console.log('Headers', JSON.stringify(options!.headers, null, 2));
     console.log(
       `Body ${JSON.stringify(JSON.parse(options!.body! as string), null, 2)}`,
     );
