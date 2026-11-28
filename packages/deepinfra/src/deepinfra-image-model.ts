@@ -166,8 +166,11 @@ export class DeepInfraImageModel implements ImageModelV4 {
     // Use OpenAI-compatible endpoint for image editing
     // baseURL is typically https://api.deepinfra.com/v1/inference
     // We need to use https://api.deepinfra.com/v1/openai/images/edits
-    const baseUrl = this.config.baseURL.replace('/inference', '/openai');
-    return `${baseUrl}/images/edits`;
+    const url = new URL(this.config.baseURL);
+    url.pathname =
+      url.pathname.replace(/\/$/, '').replace(/\/inference$/, '/openai') +
+      '/images/edits';
+    return url.toString();
   }
 }
 
