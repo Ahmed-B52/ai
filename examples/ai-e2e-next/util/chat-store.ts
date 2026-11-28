@@ -10,6 +10,15 @@ import path from 'path';
 // Treat chat IDs as opaque tokens before using them in file paths.
 const chatIdRegex = /^[A-Za-z0-9_-]+$/;
 
+export function isValidChatId(id: unknown): id is string {
+  return (
+    typeof id === 'string' &&
+    chatIdRegex.test(id) &&
+    // Block access to shared files left by requests with a missing ID.
+    id.toLowerCase() !== 'undefined'
+  );
+}
+
 export async function createChat(): Promise<string> {
   const id = generateId();
   await writeFile(getChatFile(id), '[]');
@@ -98,7 +107,7 @@ function getSafeStorageFilePath({
   storageDir: string;
   id: string;
 }): string {
-  if (!chatIdRegex.test(id)) {
+  if (!isValidChatId(id)) {
     throw new Error('Invalid chat ID');
   }
 
