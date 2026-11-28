@@ -2,6 +2,7 @@ import { renderMarkdown } from './markdown';
 import {
   ansiPrefixPattern,
   codePointWidth,
+  sanitizeTerminalText,
   sliceVisible,
   visibleLength,
 } from './terminal-text';
@@ -31,7 +32,7 @@ export type TUIScreenViewportState = Omit<
   TUIScreenLinesState,
   'bodyLines' | 'scrollOffset'
 > & {
-  visibleBodyLines: string[];
+  visibleBodyLines: string[]; // Already laid out and styled by the renderer.
 };
 
 export function renderScreen(state: TUIScreenState): string {
@@ -84,8 +85,10 @@ export function renderScreenViewport(state: TUIScreenViewportState): string {
     topBorder(width, state.inputActive ? 'Input' : 'Status'),
     boxLine(
       state.inputActive
-        ? `> ${state.input}${state.inputCursorVisible === false ? ' ' : '█'}`
-        : (state.status ?? 'Streaming... ↑/↓ scroll · Ctrl+C quit'),
+        ? `> ${sanitizeTerminalText(state.input)}${state.inputCursorVisible === false ? ' ' : '█'}`
+        : sanitizeTerminalText(
+            state.status ?? 'Streaming... ↑/↓ scroll · Ctrl+C quit',
+          ),
       width,
     ),
     bottomBorder(width),
@@ -182,10 +185,12 @@ function findBreakPoint(input: string, width: number): number {
 
 function topBorder(width: number, title: string, rightTitle?: string): string {
   const contentWidth = Math.max(0, width - 2);
-  const label = title ? sliceVisible(` ${title} `, contentWidth) : '';
+  const label = title
+    ? sliceVisible(` ${sanitizeTerminalText(title)} `, contentWidth)
+    : '';
   const rightLabel = rightTitle
     ? sliceVisible(
-        ` ${rightTitle} `,
+        ` ${sanitizeTerminalText(rightTitle)} `,
         Math.max(0, contentWidth - visibleLength(label)),
       )
     : '';
