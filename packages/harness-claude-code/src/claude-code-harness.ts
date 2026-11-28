@@ -56,6 +56,12 @@ import { VERSION } from './version';
 type ClaudeCodeChannel = SandboxChannel<OutboundMessage, InboundMessage>;
 type ClaudeCodeRespawnStrategy = 'replay' | 'rerun';
 
+// This value only identifies requests to the sandbox firewall. It is not a key.
+const MODEL_AUTH_PLACEHOLDER = 'ai-sdk-claude-code-sandbox';
+const CREDENTIAL_ISOLATION_VERSION = 1;
+const LEGACY_SESSION_ERROR =
+  'Start a new Claude Code sandbox session; this session predates credential isolation.';
+
 /**
  * Value to use in User-Agent and `x-client-app` headers.
  */
@@ -417,17 +423,21 @@ const claudeCodeBridgeCoordsSchema = z.object({
 /**
  * Schema for the adapter-specific portion of lifecycle state `data`.
  *
- * A `doStop()` payload is structurally empty (`{}`): the framework derives the
- * sandbox via `provider.resumeSession({ sessionId })`, and the Claude SDK's
+ * A `doStop()` payload carries the credential isolation version. The framework
+ * derives the sandbox via `provider.resumeSession({ sessionId })`, and the Claude SDK's
  * `{ continue: true }` flag rehydrates the thread from the workdir. A
  * `doDetach()` payload additionally carries `bridge` coordinates for
  * cross-process `attach`. A loose object keeps both shapes valid.
  */
-const claudeCodeResumeStateSchema = z.looseObject({
+const claudeCodeBridgeStateSchema = z.looseObject({
   bridge: claudeCodeBridgeCoordsSchema.optional(),
 });
 
-type ClaudeCodeBridgeCoords = z.infer<typeof claudeCodeBridgeCoordsSchema>;
+const claudeCodeResumeStateSchema = claudeCodeBridgeStateSchema.extend({
+  credentialIsolationVersion: z.literal(CREDENTIAL_ISOLATION_VERSION, {
+    error: LEGACY_SESSION_ERROR,
+  }),
+});
 
 export function createClaudeCode(
   settings: ClaudeCodeHarnessSettings = {},
@@ -483,9 +493,20 @@ export function createClaudeCode(
       const lifecycleState = startOpts.continueFrom ?? startOpts.resumeFrom;
       const isResume = lifecycleState != null;
       const isContinue = startOpts.continueFrom != null;
-      const coords = isResume
-        ? (lifecycleState?.data as { bridge?: ClaudeCodeBridgeCoords })?.bridge
-        : undefined;
+      const lifecycleData = lifecycleState?.data as
+        | z.infer<typeof claudeCodeResumeStateSchema>
+        | undefined;
+      if (
+        isResume &&
+        lifecycleData?.credentialIsolationVersion !==
+          CREDENTIAL_ISOLATION_VERSION
+      ) {
+        throw new HarnessCapabilityUnsupportedError({
+          harnessId: 'claude-code',
+          message: LEGACY_SESSION_ERROR,
+        });
+      }
+      const coords = lifecycleData?.bridge;
 
       const workDir = startOpts.sessionWorkDir;
       const sessionDataDir = `${sandboxSession.defaultWorkingDirectory}/.agent-runs/${startOpts.sessionId}`;
@@ -600,7 +621,11 @@ export function createClaudeCode(
       const port = resolveBridgePort(sandboxSession, settings.port);
       const token = randomBytes(32).toString('hex');
       const env = {
-        ...resolveClaudeCodeEnv(settings.auth),
+        ...(await prepareModelAuth({
+          auth: settings.auth,
+          sandboxSession,
+          abortSignal: startOpts.abortSignal,
+        })),
         /*
          * The Claude Agent SDK does not expose arbitrary model-request
          * headers. It reads this environment variable and sends the value as
@@ -730,6 +755,73 @@ export function createClaudeCode(
       });
     },
   };
+}
+
+async function prepareModelAuth({
+  auth,
+  sandboxSession,
+  abortSignal,
+}: {
+  auth: ClaudeCodeAuthOptions | undefined;
+  sandboxSession: HarnessV1NetworkSandboxSession;
+  abortSignal?: AbortSignal;
+}): Promise<Record<string, string>> {
+  const {
+    ANTHROPIC_BASE_URL: baseUrl,
+    ANTHROPIC_API_KEY: apiKey,
+    ANTHROPIC_AUTH_TOKEN: authToken,
+  } = resolveClaudeCodeEnv(auth);
+  if (!apiKey && !authToken && !auth?.proxy) {
+    return baseUrl ? { ANTHROPIC_BASE_URL: baseUrl } : {};
+  }
+
+  const unsupported = (message: string) =>
+    new HarnessCapabilityUnsupportedError({
+      harnessId: 'claude-code',
+      message,
+    });
+  const url = URL.parse(baseUrl ?? 'https://api.anthropic.com');
+  if (
+    !url ||
+    url.protocol !== 'https:' ||
+    url.username ||
+    url.password ||
+    url.port ||
+    url.search ||
+    url.hash ||
+    !/^[a-z0-9.-]+$/.test(url.hostname)
+  ) {
+    throw unsupported(
+      'Claude Code credential brokering requires an HTTPS base URL without user info, a custom port, query or fragment.',
+    );
+  }
+  const useApiKey = Boolean(apiKey || auth?.proxy);
+  const env: Record<string, string> = {
+    ANTHROPIC_BASE_URL: url.href.replace(/\/$/, ''),
+    [useApiKey ? 'ANTHROPIC_API_KEY' : 'ANTHROPIC_AUTH_TOKEN']:
+      MODEL_AUTH_PLACEHOLDER,
+  };
+  if (auth?.proxy) return env;
+
+  if (!sandboxSession.brokerModelCredentials) {
+    throw unsupported(
+      'Claude Code host credentials require a sandbox with credential brokering or an explicitly configured auth.proxy.',
+    );
+  }
+  const basePath = url.pathname.replace(/\/$/, '');
+  await sandboxSession.brokerModelCredentials({
+    hostname: url.hostname,
+    paths: [`${basePath}/v1/messages`, `${basePath}/v1/messages/count_tokens`],
+    placeholder: useApiKey
+      ? { name: 'x-api-key', value: MODEL_AUTH_PLACEHOLDER }
+      : { name: 'authorization', value: `Bearer ${MODEL_AUTH_PLACEHOLDER}` },
+    headers: {
+      ...(apiKey ? { 'x-api-key': apiKey } : {}),
+      ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
+    },
+    abortSignal,
+  });
+  return env;
 }
 
 function resolveBridgePort(
@@ -1258,6 +1350,7 @@ function createSession({
         harnessId: 'claude-code',
         specificationVersion: 'harness-v1',
         data: {
+          credentialIsolationVersion: CREDENTIAL_ISOLATION_VERSION,
           bridge: {
             port: bridgePort,
             token: bridgeToken,
@@ -1311,8 +1404,7 @@ function createSession({
       /*
        * If the bridge's channel already closed (e.g. mid-turn WS drop)
        * there is no one to ack a `detach` message. Synthesize an empty
-       * payload — for Claude Code the resume state structurally is `{}`
-       * (the conversation lives in the workdir, captured by the sandbox
+       * bridge payload — the conversation lives in the workdir (captured by the sandbox
        * snapshot during the subsequent `sandboxSession.stop()`), so we
        * lose nothing by skipping the round-trip.
        */
@@ -1371,7 +1463,10 @@ function createSession({
         type: 'resume-session',
         harnessId: 'claude-code',
         specificationVersion: 'harness-v1',
-        data: (data ?? {}) as HarnessV1ResumeSessionState['data'],
+        data: {
+          ...claudeCodeBridgeStateSchema.parse(data ?? {}),
+          credentialIsolationVersion: CREDENTIAL_ISOLATION_VERSION,
+        },
       };
       return payload;
     },
@@ -1396,6 +1491,7 @@ function createSession({
         harnessId: 'claude-code',
         specificationVersion: 'harness-v1',
         data: {
+          credentialIsolationVersion: CREDENTIAL_ISOLATION_VERSION,
           bridge: {
             port: bridgePort,
             token: bridgeToken,

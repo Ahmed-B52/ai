@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { getAiGatewayAuthFromEnv } from '@ai-sdk/harness/utils';
 
 export type ClaudeCodeAuthOptions = {
+  /** A trusted broker that injects credentials outside the sandbox. */
+  readonly proxy?: { readonly baseUrl: string };
   readonly anthropic?: {
     readonly apiKey?: string;
     readonly authToken?: string;
@@ -17,12 +19,13 @@ export type ClaudeCodeAuthOptions = {
 };
 
 /**
- * Resolve the environment-variable blob the bridge needs to authenticate
+ * Resolve host credentials and endpoint configuration for authentication
  * with Anthropic (directly or via the Vercel AI Gateway). Precedence:
  *
- *   1. Explicit `auth.anthropic` — pin to direct Anthropic auth.
- *   2. Explicit `auth.gateway` — pin to gateway-routed auth.
- *   3. Auto-detect from the host process env: gateway first
+ *   1. Explicit `auth.proxy` — route to a caller-operated broker.
+ *   2. Explicit `auth.anthropic` — pin to direct Anthropic auth.
+ *   3. Explicit `auth.gateway` — pin to gateway-routed auth.
+ *   4. Auto-detect from the host process env: gateway first
  *      (`AI_GATEWAY_API_KEY` / `VERCEL_OIDC_TOKEN`), then direct
  *      (`ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN`).
  */
@@ -43,6 +46,9 @@ export function resolveClaudeCodeEnv(
   options: ResolveClaudeCodeEnvOptions = {},
 ): Record<string, string> {
   const readApiKey = options.readApiKeyHelper ?? readApiKeyHelper;
+  if (auth?.proxy) {
+    return { ANTHROPIC_BASE_URL: auth.proxy.baseUrl };
+  }
   if (auth?.anthropic) {
     return pickAnthropic({ explicit: auth.anthropic, processEnv, readApiKey });
   }

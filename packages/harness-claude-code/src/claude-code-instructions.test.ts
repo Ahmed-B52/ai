@@ -145,7 +145,7 @@ describe('claude-code adapter — instructions gating', () => {
         type: 'resume-session',
         harnessId: 'claude-code',
         specificationVersion: 'harness-v1',
-        data: {},
+        data: { credentialIsolationVersion: 1 },
       },
     });
 
@@ -164,6 +164,7 @@ describe('claude-code adapter — instructions gating', () => {
         harnessId: 'claude-code',
         specificationVersion: 'harness-v1',
         data: {
+          credentialIsolationVersion: 1,
           bridge: {
             port: 4319,
             token: 'token',
@@ -180,6 +181,7 @@ describe('claude-code adapter — instructions gating', () => {
         harnessId: 'claude-code',
         specificationVersion: 'harness-v1',
         data: {
+          credentialIsolationVersion: 1,
           bridge: {
             port: 4319,
             token: 'token',

@@ -101,8 +101,15 @@ Settings:
 
 ## Authentication
 
-By default, authentication is resolved from the host environment and forwarded
-to the sandbox bridge. The adapter checks for AI Gateway and Anthropic credentials.
+{/* coderabbit-ai-generated:v1 */}
+The adapter resolves AI Gateway or Anthropic credentials on the host and
+requires the sandbox provider to inject them outside the sandbox. Claude Code
+receives a public placeholder. Vercel Sandbox supports this for dedicated
+sandboxes with the default unrestricted network policy. Its firewall injects
+credentials only on POST requests to the configured HTTPS endpoint's messages
+and token count paths. Other domains remain allowed, subject to the [Vercel
+firewall's protocol rules](https://vercel.com/docs/sandbox/concepts/firewall).
+{/* /coderabbit-ai-generated:v1 */}
 
 Supported environment variables:
 
@@ -124,6 +131,19 @@ const harness = createClaudeCode({
   },
 });
 ```
+
+{/* coderabbit-ai-generated:v1 */}
+For a provided sandbox, custom network policy, or provider without built-in
+brokering, configure a trusted external broker with
+`createClaudeCode({ auth: { proxy: { baseUrl } } })`. This bypasses host
+credential discovery. The broker must authenticate the sandbox independently,
+limit the requests it forwards, and inject credentials outside the sandbox.
+The placeholder key does not authenticate the sandbox.
+
+When upgrading from a version that forwarded credentials, start a new sandbox
+session. If an old sandbox ran untrusted tools, retire it and rotate the
+credentials it received.
+{/* /coderabbit-ai-generated:v1 */}
 
 ## Sandbox
 

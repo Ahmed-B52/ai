@@ -69,6 +69,20 @@ export interface HarnessV1NetworkSandboxSession extends SandboxSession {
   ) => PromiseLike<void>;
 
   /**
+   * Configure credential injection outside an isolated, dedicated sandbox.
+   * Set the supplied headers only on HTTPS POST requests to the exact hostname
+   * and paths carrying the supplied placeholder header. Pin the upstream authority
+   * to the hostname. Reject if the runtime cannot enforce this boundary.
+   */
+  readonly brokerModelCredentials?: (options: {
+    hostname: string;
+    paths: ReadonlyArray<string>;
+    placeholder: { name: string; value: string };
+    headers: Readonly<Record<string, string>>;
+    abortSignal?: AbortSignal;
+  }) => PromiseLike<void>;
+
+  /**
    * Replace the set of ports exposed by the sandbox. Full-replacement
    * semantics: ports omitted from the array are deregistered. Optional —
    * implementations that cannot expose ports (e.g. just-bash) omit this.
