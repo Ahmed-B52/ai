@@ -45,6 +45,7 @@ export abstract class AbstractRealtimeSession {
   private readonly reducer: RealtimeEventReducer;
   private readonly transport: BrowserRealtimeTransport;
   private readonly audio: BrowserRealtimeAudio;
+  private pendingConnection: AbortController | undefined;
   private currentResponseItemId: string | null = null;
 
   // Tool calls requested by the current (tool-bearing) response, the outputs
@@ -104,6 +105,10 @@ export abstract class AbstractRealtimeSession {
   // ── Connection ─────────────────────────────────────────────────────
 
   async connect(): Promise<void> {
+    const previousConnection = this.pendingConnection;
+    const controller = new AbortController();
+    this.pendingConnection = controller;
+    previousConnection?.abort();
     this.applyState(this.reducer.setStatus(this.state, 'connecting'));
 
     try {
@@ -111,12 +116,15 @@ export abstract class AbstractRealtimeSession {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sessionConfig: this.sessionConfig }),
+        signal: controller.signal,
       });
+      if (controller.signal.aborted) return;
       if (!response.ok) {
         throw new Error(`Failed to fetch realtime setup: ${response.status}`);
       }
 
       const setupData = await response.json();
+      if (controller.signal.aborted) return;
       const { token, url, tools: toolDefinitions } = setupData;
 
       const config: RealtimeSessionConfig = {
@@ -125,6 +133,7 @@ export abstract class AbstractRealtimeSession {
       };
 
       this.audio.ensurePlaybackContext();
+      if (controller.signal.aborted) return;
       this.transport.connect({
         token,
         url,
@@ -136,16 +145,22 @@ export abstract class AbstractRealtimeSession {
         },
       });
     } catch (error) {
+      if (controller.signal.aborted) return;
       this.applyState(this.reducer.setStatus(this.state, 'error'));
       this.onError?.(
         error instanceof Error
           ? error
           : new Error(`Connection failed: ${String(error)}`),
       );
+    } finally {
+      if (this.pendingConnection === controller) {
+        this.pendingConnection = undefined;
+      }
     }
   }
 
   disconnect(): void {
+    this.cancelPendingConnection();
     this.transport.disconnect();
     this.applyState(this.reducer.setStatus(this.state, 'disconnected'));
   }
@@ -251,6 +266,7 @@ export abstract class AbstractRealtimeSession {
   // ── Cleanup ────────────────────────────────────────────────────────
 
   dispose(): void {
+    this.cancelPendingConnection();
     this.transport.dispose();
     this.audio.dispose();
     this.applyState(
@@ -265,6 +281,12 @@ export abstract class AbstractRealtimeSession {
   }
 
   // ── Private helpers ────────────────────────────────────────────────
+
+  private cancelPendingConnection(): void {
+    const controller = this.pendingConnection;
+    this.pendingConnection = undefined;
+    controller?.abort();
+  }
 
   private applyState(nextState: RealtimeState): void {
     const previousState = this.state;
