@@ -64,6 +64,7 @@ export interface TelemetryDispatcher {
   runInTracingChannelSpan?: <T>(options: {
     type: TelemetryTracingEventType;
     event: unknown;
+    mapResult?: (result: T) => unknown;
     execute: () => PromiseLike<T>;
   }) => Promise<T>;
 

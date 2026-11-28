@@ -123,13 +123,14 @@ export function createTelemetryDispatcher({
     .filter(Boolean) as Array<NonNullable<Telemetry['executeTool']>>;
 
   return {
-    runInTracingChannelSpan: async ({ type, event, execute }) =>
+    runInTracingChannelSpan: async ({ type, event, execute, mapResult }) =>
       await runWithTracingChannelSpan(
         {
           type,
           event: augmentEvent(event, telemetryMetadata),
         },
         execute,
+        mapResult,
       ),
 
     startTracingChannelContext: ({ type, event, completion }) =>
