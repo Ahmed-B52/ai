@@ -26,7 +26,7 @@ const addTransformOptions = (command: Command): Command => {
     .option('--verbose', 'Show more information about the transform process')
     .option(
       '-j, --jscodeshift <options>',
-      'Pass options directly to jscodeshift',
+      'Pass quoted options to jscodeshift without shell expansion',
     );
 };
 
