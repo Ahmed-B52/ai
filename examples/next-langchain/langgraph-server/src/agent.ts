@@ -32,6 +32,7 @@
 import { createAgent } from 'langchain';
 import { tool } from '@langchain/core/tools';
 import { z } from 'zod';
+import { evaluateArithmetic } from './evaluate-arithmetic';
 
 // Define a simple weather tool
 const weatherTool = tool(
@@ -54,8 +55,7 @@ const weatherTool = tool(
 const calculatorTool = tool(
   async ({ expression }: { expression: string }) => {
     try {
-      // Simple safe eval for basic math
-      const result = Function(`"use strict"; return (${expression})`)();
+      const result = evaluateArithmetic(expression);
       return `The result of ${expression} is ${result}`;
     } catch {
       return `Could not evaluate expression: ${expression}`;
@@ -68,7 +68,7 @@ const calculatorTool = tool(
       expression: z
         .string()
         .describe(
-          'The mathematical expression to evaluate (e.g., "2 + 2", "10 * 5")',
+          'An arithmetic expression using decimal numbers, parentheses, and +, -, *, /, %, or ** (e.g., "2 + 2", "10 * 5")',
         ),
     }),
   },
