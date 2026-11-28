@@ -1,10 +1,15 @@
 import {
   HarnessCapabilityUnsupportedError,
+  type HarnessV1ModelCredential,
   type HarnessV1NetworkPolicy,
   type HarnessV1NetworkSandboxSession,
 } from '@ai-sdk/harness';
 import type { Experimental_SandboxSession as SandboxSession } from '@ai-sdk/provider-utils';
-import type { Sandbox, NetworkPolicy } from '@vercel/sandbox';
+import type {
+  Sandbox,
+  NetworkPolicy,
+  NetworkPolicyRule,
+} from '@vercel/sandbox';
 import { VercelSandboxSession } from './vercel-sandbox-session';
 
 const VERCEL_PROVIDER_ID = 'vercel-sandbox';
@@ -72,6 +77,32 @@ export class VercelNetworkSandboxSession
     await this.sandbox.update({ networkPolicy: toVercelPolicy(policy) });
   };
 
+  configureModelCredential = async (
+    credential: HarnessV1ModelCredential,
+    options?: { abortSignal?: AbortSignal },
+  ): Promise<void> => {
+    if (!this.ownsLifecycle) {
+      throw modelCredentialUnsupported(
+        'Model credentials require a dedicated, provider-created sandbox.',
+      );
+    }
+    const policy = withModelCredential(this.sandbox.networkPolicy, credential);
+    try {
+      // Apply to the active session only. Resume configures a new session
+      // again, so reusable keys do not become persistent sandbox settings.
+      await this.sandbox.updateNetworkPolicy(
+        policy,
+        options?.abortSignal ? { signal: options.abortSignal } : undefined,
+      );
+    } catch {
+      options?.abortSignal?.throwIfAborted();
+      // SDK errors from a policy update may contain its credential headers.
+      throw modelCredentialUnsupported(
+        'Could not configure sandbox model credential brokering.',
+      );
+    }
+  };
+
   setPorts = async (
     ports: ReadonlyArray<number>,
     options?: { abortSignal?: AbortSignal },
@@ -91,6 +122,64 @@ export class VercelNetworkSandboxSession
     if (!this.ownsLifecycle) return;
     await this.sandbox.stop().catch(() => {});
     await this.sandbox.delete();
+  };
+}
+
+function modelCredentialUnsupported(message: string) {
+  return new HarnessCapabilityUnsupportedError({
+    harnessId: VERCEL_PROVIDER_ID,
+    message,
+  });
+}
+
+function withModelCredential(
+  policy: NetworkPolicy | undefined,
+  { baseUrl, routes, headers }: HarnessV1ModelCredential,
+): NetworkPolicy {
+  const url = URL.canParse(baseUrl) ? new URL(baseUrl) : undefined;
+  if (
+    !url ||
+    url.protocol !== 'https:' ||
+    url.port ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash ||
+    !/^(?:[a-z0-9-]+\.)+[a-z0-9-]+$/.test(url.hostname) ||
+    /^\d+\.\d+\.\d+\.\d+$/.test(url.hostname)
+  ) {
+    throw modelCredentialUnsupported(
+      'Model credential brokering requires an HTTPS base URL with a DNS hostname and no custom port, credentials, query or fragment.',
+    );
+  }
+
+  const host = url.hostname;
+  const existing = typeof policy === 'object' ? policy : undefined;
+  const allow: Record<string, NetworkPolicyRule[]> =
+    policy == null || policy === 'allow-all'
+      ? { '*': [] }
+      : Array.isArray(existing?.allow)
+        ? Object.fromEntries(existing.allow.map(domain => [domain, []]))
+        : { ...existing?.allow };
+
+  // Do not widen a restrictive policy or replace a caller's firewall rules.
+  const rules = allow[host] ?? allow['*'];
+  if (rules == null || rules.length > 0) {
+    throw modelCredentialUnsupported(
+      'Model credential brokering requires an explicit model host or catch-all allow rule without existing transforms.',
+    );
+  }
+  const prefix = url.pathname.replace(/\/+$/, '');
+  return {
+    ...existing,
+    allow: {
+      ...allow,
+      [host]: routes.map(({ method, path }) => ({
+        match: { method: [method], path: { exact: `${prefix}${path}` } },
+        // Pin the HTTP Host as well as SNI on any credentialed request.
+        transform: [{ headers: { ...headers, host } }],
+      })),
+    },
   };
 }
 

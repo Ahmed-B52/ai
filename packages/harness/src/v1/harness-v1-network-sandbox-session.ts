@@ -69,6 +69,16 @@ export interface HarnessV1NetworkSandboxSession extends SandboxSession {
   ) => PromiseLike<void>;
 
   /**
+   * Broker headers outside the sandbox for exact model API requests. The
+   * implementation must pin the destination and never expose the header values
+   * to sandbox processes. The capability is scoped to this sandbox session.
+   */
+  readonly configureModelCredential?: (
+    credential: HarnessV1ModelCredential,
+    options?: { abortSignal?: AbortSignal },
+  ) => PromiseLike<void>;
+
+  /**
    * Replace the set of ports exposed by the sandbox. Full-replacement
    * semantics: ports omitted from the array are deregistered. Optional —
    * implementations that cannot expose ports (e.g. just-bash) omit this.
@@ -90,6 +100,15 @@ export interface HarnessV1NetworkSandboxSession extends SandboxSession {
    */
   readonly restricted: () => SandboxSession;
 }
+
+export type HarnessV1ModelCredential = {
+  readonly baseUrl: string;
+  readonly routes: ReadonlyArray<{
+    readonly method: 'GET' | 'POST';
+    readonly path: string;
+  }>;
+  readonly headers: Readonly<Record<string, string>>;
+};
 
 /**
  * Outbound network policy applied by the sandbox runtime.

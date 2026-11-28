@@ -159,11 +159,10 @@ const codexBridgeCoordsSchema = z.object({
  * payloads).
  */
 const codexResumeStateSchema = z.object({
+  isolatedModelCredentials: z.literal(true),
   threadId: z.string().optional(),
   bridge: codexBridgeCoordsSchema.optional(),
 });
-
-type CodexBridgeCoords = z.infer<typeof codexBridgeCoordsSchema>;
 
 export function createCodex(
   settings: CodexHarnessSettings = {},
@@ -227,13 +226,15 @@ export function createCodex(
       const lifecycleState = startOpts.continueFrom ?? startOpts.resumeFrom;
       const isResume = lifecycleState != null;
       const isContinue = startOpts.continueFrom != null;
-      const resumeData =
-        isResume && typeof lifecycleState?.data === 'object'
-          ? (lifecycleState.data as {
-              threadId?: unknown;
-              bridge?: CodexBridgeCoords;
-            })
-          : undefined;
+      const resumeData = lifecycleState
+        ? codexResumeStateSchema.parse(lifecycleState.data)
+        : undefined;
+      const modelEnv = await configureModelAuth(
+        sandboxSession,
+        settings.auth,
+        startOpts.abortSignal,
+      );
+
       const resumeThreadId = resumeData?.threadId;
       const resumeThreadIdString =
         typeof resumeThreadId === 'string' && resumeThreadId.length > 0
@@ -347,7 +348,7 @@ export function createCodex(
             })
           : undefined;
       const env = {
-        ...resolveCodexEnv(settings.auth),
+        ...modelEnv,
         AI_SDK_HARNESS_CLIENT_APP: CODEX_CLIENT_APP,
         BRIDGE_CHANNEL_TOKEN: token,
         BRIDGE_WS_PORT: String(port),
@@ -890,6 +891,7 @@ function createSession({
         harnessId: 'codex',
         specificationVersion: 'harness-v1',
         data: {
+          isolatedModelCredentials: true,
           ...(latestThreadId ? { threadId: latestThreadId } : {}),
           bridge: {
             port: bridgePort,
@@ -999,11 +1001,15 @@ function createSession({
         channel.close();
       }
 
+      const threadId = (data as { threadId?: unknown } | null)?.threadId;
       const payload: HarnessV1ResumeSessionState = {
         type: 'resume-session',
         harnessId: 'codex',
         specificationVersion: 'harness-v1',
-        data: (data ?? {}) as HarnessV1ResumeSessionState['data'],
+        data: {
+          isolatedModelCredentials: true,
+          ...(typeof threadId === 'string' ? { threadId } : {}),
+        },
       };
       return payload;
     },
@@ -1028,6 +1034,7 @@ function createSession({
         harnessId: 'codex',
         specificationVersion: 'harness-v1',
         data: {
+          isolatedModelCredentials: true,
           ...(latestThreadId ? { threadId: latestThreadId } : {}),
           bridge: {
             port: bridgePort,
@@ -1125,4 +1132,47 @@ function extractUserText(prompt: HarnessV1Prompt): string {
     parts.push(part.text);
   }
   return parts.join('\n\n');
+}
+
+async function configureModelAuth(
+  sandbox: HarnessV1NetworkSandboxSession,
+  auth: CodexAuthOptions | undefined,
+  abortSignal: AbortSignal | undefined,
+): Promise<Record<string, string>> {
+  const {
+    CODEX_API_KEY: apiKey,
+    AI_GATEWAY_API_KEY: _gatewayKey,
+    ...env
+  } = resolveCodexEnv(auth);
+  if (!apiKey) return env;
+  if (!sandbox.configureModelCredential) {
+    throw new HarnessCapabilityUnsupportedError({
+      harnessId: 'codex',
+      message:
+        'Host model credentials require a sandbox provider with credential brokering.',
+    });
+  }
+  const baseUrl =
+    env.AI_GATEWAY_BASE_URL ??
+    env.OPENAI_BASE_URL ??
+    'https://api.openai.com/v1';
+  await sandbox.configureModelCredential(
+    {
+      baseUrl,
+      routes: [
+        { method: 'POST', path: '/responses' },
+        { method: 'POST', path: '/responses/compact' },
+        { method: 'GET', path: '/models' },
+      ],
+      headers: { authorization: `Bearer ${apiKey}` },
+    },
+    { abortSignal },
+  );
+  return {
+    ...env,
+    // Use the bridge's HTTP-only provider config even for direct OpenAI:
+    // credential brokering is scoped to HTTP API routes.
+    ...(!env.AI_GATEWAY_BASE_URL ? { OPENAI_BASE_URL: baseUrl } : {}),
+    CODEX_API_KEY: 'sandbox-brokered',
+  };
 }

@@ -112,6 +112,75 @@ async function startTurn() {
 }
 
 describe('createDeepAgents', () => {
+  it('brokers host credentials before spawning a bridge with only placeholder auth', async () => {
+    const spawns: string[] = [];
+    const spawnEnvs: Array<Record<string, string | undefined>> = [];
+    const sandbox = fakeSandboxSession({ spawns, spawnEnvs });
+    const harness = createDeepAgents({
+      auth: {
+        anthropic: { apiKey: 'fixture-key', authToken: 'fixture-token' },
+      },
+    });
+    const start = {
+      sessionId: 's1',
+      sessionWorkDir: '/workspace',
+      sandboxSession: sandbox,
+    };
+
+    await expect(harness.doStart(start)).rejects.toThrow(
+      'credential brokering',
+    );
+    expect(spawns).toHaveLength(0);
+
+    const configureModelCredential = vi.fn(async () => {
+      expect(spawns).toHaveLength(0);
+    });
+    const session = await harness.doStart({
+      ...start,
+      sandboxSession: { ...sandbox, configureModelCredential },
+    });
+    expect(configureModelCredential).toHaveBeenCalledWith(
+      expect.objectContaining({
+        baseUrl: 'https://api.anthropic.com',
+        headers: {
+          'x-api-key': 'fixture-key',
+          authorization: 'Bearer fixture-token',
+        },
+      }),
+      expect.anything(),
+    );
+    expect(spawnEnvs).toHaveLength(1);
+    expect(JSON.stringify(spawnEnvs)).not.toContain('fixture-');
+    expect(spawnEnvs[0]).not.toHaveProperty('AI_GATEWAY_API_KEY');
+    expect(spawnEnvs[0]?.ANTHROPIC_API_KEY).toBe('sandbox-brokered');
+    await session.doDestroy();
+  });
+
+  it('rejects legacy resume state before contacting an existing bridge', async () => {
+    const harness = createDeepAgents();
+    const spawns: string[] = [];
+    const spawnEnvs: Array<Record<string, string | undefined>> = [];
+    const sandbox = fakeSandboxSession({ spawns, spawnEnvs });
+    const getPortUrl = vi.fn(sandbox.getPortUrl);
+    await expect(
+      harness.doStart({
+        sessionId: 's1',
+        sessionWorkDir: '/workspace',
+        sandboxSession: { ...sandbox, getPortUrl },
+        resumeFrom: {
+          type: 'resume-session',
+          harnessId: 'deepagents',
+          specificationVersion: 'harness-v1',
+          data: {
+            bridge: { port: 4319, token: 'old-token', lastSeenEventId: 0 },
+          },
+        },
+      }),
+    ).rejects.toThrow('isolatedModelCredentials');
+    expect(getPortUrl).not.toHaveBeenCalled();
+    expect(spawns).toHaveLength(0);
+  });
+
   it('reports the harness-v1 metadata', () => {
     const harness = createDeepAgents();
     expect(harness.specificationVersion).toBe('harness-v1');
