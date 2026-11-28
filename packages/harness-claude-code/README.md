@@ -8,7 +8,15 @@
 npm i @ai-sdk/harness-claude-code @ai-sdk/harness @ai-sdk/sandbox-vercel
 ```
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:339cb0996fe828bcd75d4e28556a80e9e6accc7d4f6faea759ce1b11bd885d8b -->
+
 The bridge installs `@anthropic-ai/claude-agent-sdk` and `@anthropic-ai/claude-code` inside the sandbox the first time the session starts.
+
+Use trusted sources for skill bodies and supporting files. Claude Code interprets skill bodies as instructions and supports inline shell commands in them. The harness treats skill names and descriptions as text, reserves `SKILL.md` for the generated entrypoint, and rejects Claude Code plugin manifests in skill attachments.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Usage
 

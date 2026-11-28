@@ -2671,6 +2671,9 @@ importers:
       ai:
         specifier: workspace:*
         version: link:../ai
+      yaml:
+        specifier: 2.9.0
+        version: 2.9.0
     devDependencies:
       '@ai-sdk/otel':
         specifier: workspace:*

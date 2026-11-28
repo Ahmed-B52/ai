@@ -764,6 +764,30 @@ async function writeClaudeCodeSkills({
   skills: ReadonlyArray<HarnessV1Skill>;
   abortSignal?: AbortSignal;
 }): Promise<void> {
+  const invalidSkillFilePathMessage = ({
+    skillName,
+    filePath,
+  }: {
+    skillName: string;
+    filePath: string;
+  }) => `Invalid Claude Code skill file path for ${skillName}: ${filePath}`;
+
+  // Claude Code can auto-load a skill directory as a plugin when it has
+  // a manifest. Harness skills are instructions, not plugin definitions.
+  for (const skill of skills) {
+    for (const { path: filePath } of skill.files ?? []) {
+      if (
+        /^\.claude-plugin\/plugin\.json(?:\/|$)/i.test(
+          posix.normalize(filePath),
+        )
+      ) {
+        throw new Error(
+          invalidSkillFilePathMessage({ skillName: skill.name, filePath }),
+        );
+      }
+    }
+  }
+
   await writeHarnessSkills({
     sandbox,
     rootDir: `${homeDir}/.claude/skills`,
@@ -771,8 +795,7 @@ async function writeClaudeCodeSkills({
     abortSignal,
     invalidSkillNameMessage: ({ name }) =>
       `Invalid Claude Code skill name: ${name}`,
-    invalidSkillFilePathMessage: ({ skillName, filePath }) =>
-      `Invalid Claude Code skill file path for ${skillName}: ${filePath}`,
+    invalidSkillFilePathMessage,
     trailingNewline: true,
   });
 }
