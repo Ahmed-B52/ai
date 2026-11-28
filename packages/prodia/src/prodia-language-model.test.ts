@@ -1,9 +1,32 @@
-import type { FetchFunction } from '@ai-sdk/provider-utils';
+import type { LanguageModelV4CallOptions } from '@ai-sdk/provider';
+import { DownloadError, type FetchFunction } from '@ai-sdk/provider-utils';
 import { createTestServer } from '@ai-sdk/test-server/with-vitest';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ProdiaLanguageModel } from './prodia-language-model';
 
 const prompt = 'Describe this image';
+
+const imageUrl = 'https://images.example.com/input.png';
+const privateUrl = 'http://localhost/input.png';
+const png = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jGakAAAAASUVORK5CYII=',
+  'base64',
+);
+
+function imageUrlPrompt(url: string): LanguageModelV4CallOptions['prompt'] {
+  return [
+    {
+      role: 'user',
+      content: [
+        {
+          type: 'file',
+          mediaType: 'image/jpeg',
+          data: { type: 'url', url: new URL(url) },
+        },
+      ],
+    },
+  ];
+}
 
 function createBasicModel({
   headers,
@@ -101,6 +124,13 @@ describe('ProdiaLanguageModel', () => {
   });
 
   const server = createTestServer({
+    [imageUrl]: {
+      response: {
+        type: 'binary',
+        body: png,
+        headers: { 'content-type': 'image/jpeg' },
+      },
+    },
     'https://api.example.com/v2/job?price=true': {
       response: {
         type: 'binary',
@@ -124,6 +154,79 @@ describe('ProdiaLanguageModel', () => {
   });
 
   describe('doGenerate', () => {
+    it('uploads a downloaded image with the media type detected from its bytes', async () => {
+      const fetch = vi.fn<FetchFunction>((url, init) =>
+        globalThis.fetch(url, init),
+      );
+      const model = createBasicModel({ fetch });
+
+      await model.doGenerate({ prompt: imageUrlPrompt(imageUrl) });
+
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(server.calls.map(call => call.requestUrl)).toEqual([
+        imageUrl,
+        'https://api.example.com/v2/job?price=true',
+      ]);
+      expect(server.calls[0].requestHeaders.authorization).toBeUndefined();
+      const input = (await server.calls[1].requestBodyMultipart)?.input as File;
+      expect(input.name).toBe('input.png');
+      expect(input.type).toBe('image/png');
+      expect(new Uint8Array(await input.arrayBuffer())).toEqual(
+        new Uint8Array(png),
+      );
+    });
+
+    it('rejects a private image URL before making a request', async () => {
+      const fetch = vi.fn<FetchFunction>();
+      const model = createBasicModel({ fetch });
+
+      await expect(
+        model.doGenerate({ prompt: imageUrlPrompt(privateUrl) }),
+      ).rejects.toThrow(DownloadError);
+
+      expect(fetch).not.toHaveBeenCalled();
+      expect(server.calls).toHaveLength(0);
+    });
+
+    it('rejects a redirect to a private image URL before following it', async () => {
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(null, {
+          status: 302,
+          headers: { location: privateUrl },
+        }),
+      );
+      try {
+        await expect(
+          createBasicModel().doGenerate({ prompt: imageUrlPrompt(imageUrl) }),
+        ).rejects.toThrow('URL with hostname localhost is not allowed');
+
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(fetch).toHaveBeenCalledWith(
+          imageUrl,
+          expect.objectContaining({ redirect: 'manual' }),
+        );
+      } finally {
+        fetch.mockRestore();
+      }
+    });
+
+    it('rejects downloaded content without a recognized image signature', async () => {
+      server.urls[imageUrl].response = {
+        type: 'binary',
+        body: Buffer.from('not an image'),
+        headers: { 'content-type': 'image/png' },
+      };
+      const model = createBasicModel();
+
+      await expect(
+        model.doGenerate({ prompt: imageUrlPrompt(imageUrl) }),
+      ).rejects.toThrow(
+        'Downloaded file does not have a recognized image signature.',
+      );
+
+      expect(server.calls.map(call => call.requestUrl)).toEqual([imageUrl]);
+    });
+
     it('extracts text from user message and sends correct request', async () => {
       const model = createBasicModel();
 
