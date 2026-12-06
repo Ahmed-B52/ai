@@ -648,22 +648,20 @@ export function createFeatureTestSuite({
             ['toolCalls'],
             'Tool Calls',
             () => {
+              // These provider tests only ask the calculator to compute 2+2.
+              const calculator = {
+                inputSchema: z.object({
+                  expression: z.enum(['2+2']),
+                }),
+                execute: async () => '4',
+              };
+
               it('should generate text with tool calls', async () => {
                 const result = await generateText({
                   model,
                   prompt:
                     'What is 2+2? Use the calculator tool to compute this.',
-                  tools: {
-                    calculator: {
-                      inputSchema: z.object({
-                        expression: z
-                          .string()
-                          .describe('The mathematical expression to evaluate'),
-                      }),
-                      execute: async ({ expression }) =>
-                        eval(expression).toString(),
-                    },
-                  },
+                  tools: { calculator },
                 });
 
                 expect(result.toolCalls?.[0]).toMatchObject({
@@ -684,12 +682,10 @@ export function createFeatureTestSuite({
                     'What is 2+2? Use the calculator tool to compute this.',
                   tools: {
                     calculator: {
-                      inputSchema: z.object({
-                        expression: z.string(),
-                      }),
-                      execute: async ({ expression }) => {
+                      ...calculator,
+                      execute: async () => {
                         toolCallCount++;
-                        return eval(expression).toString();
+                        return calculator.execute();
                       },
                     },
                   },
@@ -704,6 +700,9 @@ export function createFeatureTestSuite({
                   true,
                 );
                 expect(toolCallCount).toBe(1);
+                expect(
+                  parts.find(part => part.type === 'tool-result'),
+                ).toMatchObject({ toolName: 'calculator', output: '4' });
                 if (!customAssertions.skipUsage) {
                   expect((await result.usage).totalTokens).toBeGreaterThan(0);
                 }
