@@ -49,6 +49,8 @@ export class TerminalFrameBuffer {
     }) as TerminalFrameOutput['write'];
   }
 
+  // Accepts a laid out frame with renderer-owned ANSI. Display text must be
+  // sanitized before it is styled and passed here.
   present(frame: string) {
     const nextFrame = snapshotFrame(frame);
     const update =

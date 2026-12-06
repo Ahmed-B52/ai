@@ -1,5 +1,21 @@
 const ansiEscape = String.fromCharCode(27);
 
+export function sanitizeTerminalText(
+  text: string,
+  { multiline = false }: { multiline?: boolean } = {},
+): string {
+  // Filter C0, DEL, and C1 controls before adding renderer-owned ANSI.
+  return text.replace(/\r\n|\p{Cc}/gu, control => {
+    if (control === '\n' || control === '\r\n') {
+      return multiline ? '\n' : ' ';
+    }
+    if (control === '\t') {
+      return '    ';
+    }
+    return '';
+  });
+}
+
 export const ansiPattern = new RegExp(`${ansiEscape}\\[[0-?]*[ -/]*[@-~]`, 'g');
 export const ansiPrefixPattern = new RegExp(
   `^${ansiEscape}\\[[0-?]*[ -/]*[@-~]`,
