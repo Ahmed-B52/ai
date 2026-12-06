@@ -36,8 +36,7 @@ export class BrowserRealtimeTransport {
     url: string;
     onOpen: () => void;
   }): void {
-    this.ws?.close();
-    this.ws = null;
+    this.disconnect();
 
     const wsConfig = this.model.getWebSocketConfig({ token, url });
     const ws = new WebSocket(wsConfig.url, wsConfig.protocols);
@@ -73,17 +72,24 @@ export class BrowserRealtimeTransport {
   disconnect(): void {
     this.ws?.close();
     this.ws = null;
+    this.sendQueue = Promise.resolve();
   }
 
   sendEvent(event: RealtimeClientEvent): void {
+    // Queued audio and other events belong to the socket that accepted them.
+    const ws = this.ws;
+    if (ws == null) return;
+
     this.sendQueue = this.sendQueue
       .then(async () => {
+        if (this.ws !== ws) return;
         const serialized = await this.model.serializeClientEvent(event);
-        if (serialized != null) {
+        if (this.ws === ws && serialized != null) {
           this.sendRaw(serialized);
         }
       })
       .catch(error => {
+        if (this.ws !== ws) return;
         this.onError(
           error instanceof Error
             ? error

@@ -1,10 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Capture transport instances and outgoing events. The transport is created
 // inside the session constructor, so we replace it with a controllable fake
 // that lets the test feed server events and observe sent client events.
 const sentEvents: Array<{ type: string; [key: string]: unknown }> = [];
 const transportInstances: Array<{
+  connect: ReturnType<typeof vi.fn>;
   emitServerEvent: (event: unknown) => Promise<void> | void;
 }> = [];
 
@@ -48,6 +49,10 @@ vi.mock('./browser-realtime-audio', () => ({
 const { AbstractRealtimeSession } = await import('./realtime-session');
 
 class TestSession extends AbstractRealtimeSession {
+  get status() {
+    return this.state.status;
+  }
+
   protected setState(): void {
     // no-op for tests
   }
@@ -77,6 +82,76 @@ describe('AbstractRealtimeSession', () => {
     sentEvents.length = 0;
     transportInstances.length = 0;
   });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each(['disconnect', 'dispose'] as const)(
+    '%s cancels setup while fetch is pending',
+    async cleanup => {
+      const response = Promise.withResolvers<Response>();
+      const fetch = vi.fn<typeof globalThis.fetch>(() => response.promise);
+      vi.stubGlobal('fetch', fetch);
+      const onError = vi.fn();
+      const session = new TestSession({
+        model: {} as never,
+        api: { token: '/setup' },
+        onError,
+      });
+
+      const connecting = session.connect();
+      session[cleanup]();
+      expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+      const json = vi.fn().mockResolvedValue({ token: 'stale' });
+      response.resolve({ ok: true, json } as unknown as Response);
+      await connecting;
+
+      expect(json).not.toHaveBeenCalled();
+      expect(transportInstances[0].connect).not.toHaveBeenCalled();
+      expect(session.status).toBe('disconnected');
+      expect(onError).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['resolve', 'reject'] as const)(
+    'ignores a superseded setup when its JSON body settles (%s)',
+    async outcome => {
+      const body = Promise.withResolvers<unknown>();
+      const json = vi.fn(() => body.promise);
+      const fetch = vi
+        .fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce({ ok: true, json } as unknown as Response)
+        .mockResolvedValueOnce(Response.json({ token: 'current' }));
+      vi.stubGlobal('fetch', fetch);
+      const onError = vi.fn();
+      const session = new TestSession({
+        model: {} as never,
+        api: { token: '/setup' },
+        onError,
+      });
+
+      const first = session.connect();
+      await Promise.resolve();
+      expect(json).toHaveBeenCalledOnce();
+      await session.connect();
+      expect(fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+
+      if (outcome === 'resolve') {
+        body.resolve({ token: 'stale' });
+      } else {
+        body.reject(new Error('Setup body read cancelled'));
+      }
+      await first;
+
+      const { connect } = transportInstances[0];
+      expect(connect).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ token: 'current' }),
+      );
+      expect(session.status).toBe('connecting');
+      expect(onError).not.toHaveBeenCalled();
+    },
+  );
 
   it('does not error when onToolCall returns undefined (manual flow)', async () => {
     const onError = vi.fn();
