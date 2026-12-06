@@ -10,7 +10,7 @@ permissions:
 jobs:
   enable-auto-merge:
     name: Enable Auto-merge for Release PRs
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     # Only run if PR is created by an app branch starts with changeset-release/
     if: |

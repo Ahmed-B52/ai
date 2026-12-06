@@ -13,7 +13,7 @@ permissions:
 jobs:
   check:
     name: 'Lint & Format'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -38,7 +38,7 @@ jobs:
 
   konsistent:
     name: 'Code Consistency'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -60,7 +60,7 @@ jobs:
 
   build-examples:
     name: 'Build Examples (${{ matrix.shard }})'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     strategy:
       fail-fast: false
       matrix:
@@ -105,7 +105,7 @@ jobs:
 
   types:
     name: 'TypeScript'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -127,7 +127,7 @@ jobs:
 
   docs-site:
     name: 'Docs Site'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -177,7 +177,7 @@ jobs:
 
   build-packages:
     name: 'Build Packages'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -208,7 +208,7 @@ jobs:
 
   bundle-size:
     name: 'Bundle Size Check'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     needs: build-packages
     steps:
       - name: Checkout
@@ -246,7 +246,7 @@ jobs:
 
   test_node_versions:
     name: 'Test Node Versions'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     outputs:
       node_versions: ${{ steps.node-versions.outputs.node_versions }}
     steps:
@@ -272,7 +272,7 @@ jobs:
 
   test_matrix:
     name: 'Test'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     needs: [build-packages, test_node_versions]
     env:
       TURBO_TOKEN: ${{ secrets.TURBO_TOKEN }}
@@ -311,7 +311,7 @@ jobs:
 
   test_rsc_e2e:
     name: 'Test RSC e2e'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     needs: build-packages
     steps:
       - name: Checkout
@@ -446,7 +446,7 @@ jobs:
 
   test_ai_matrix:
     name: 'Test AI'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     strategy:
       matrix:
         node-version: [22, 24, 26]
@@ -478,7 +478,7 @@ jobs:
 
   test_codemod_matrix:
     name: 'Test Codemod'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     strategy:
       matrix:
         node-version: [22, 24, 26]
@@ -506,7 +506,7 @@ jobs:
   # separate "test" job to set as required in branch protections,
   # as the matrix build names above change each time Node versions change
   test:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     needs:
       [
         build-packages,
@@ -527,7 +527,7 @@ jobs:
 
   load-time_matrix:
     name: 'Load Time Check'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     needs: build-packages
     strategy:
       fail-fast: false
@@ -603,7 +603,7 @@ jobs:
   # separate "load-time" job to set as required in branch protections,
   # as the matrix build names above change each time modules are added/removed
   load-time:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     needs: [build-packages, load-time_matrix]
     if: ${{ !cancelled() }}
     steps:

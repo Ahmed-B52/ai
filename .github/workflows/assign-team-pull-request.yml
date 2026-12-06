@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   assign:
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     permissions:
       pull-requests: write
     # Only assign pull requests by team members, ignore pull requests from forks

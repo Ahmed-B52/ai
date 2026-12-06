@@ -26,7 +26,7 @@ permissions:
 jobs:
   resolve-pr:
     name: Resolve backport PR
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     permissions:
       contents: read
@@ -211,7 +211,7 @@ jobs:
 
   find-branch:
     name: Find target release branch
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 5
     needs: resolve-pr
     if: |
@@ -297,7 +297,7 @@ jobs:
 
   backport:
     name: Backport to ${{ needs.find-branch.outputs.release-branch }}
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     needs: [resolve-pr, find-branch]
     if: |
