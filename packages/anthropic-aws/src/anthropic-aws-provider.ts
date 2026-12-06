@@ -1,4 +1,5 @@
 import {
+  LoadSettingError,
   NoSuchModelError,
   type FilesV4,
   type LanguageModelV4,
@@ -207,14 +208,28 @@ export function createAnthropicAws(
         }
       }, options.fetch);
 
-  const getBaseURL = (): string =>
-    withoutTrailingSlash(options.baseURL) ??
-    `https://aws-external-anthropic.${loadSetting({
+  const getBaseURL = (): string => {
+    const baseURL = withoutTrailingSlash(options.baseURL);
+    if (baseURL != null) {
+      return baseURL;
+    }
+
+    const region = loadSetting({
       settingValue: options.region,
       settingName: 'region',
       environmentVariableName: 'AWS_REGION',
       description: 'AWS region',
-    })}.api.aws/v1`;
+    });
+
+    // Keep the region within a single DNS label of the default AWS endpoint.
+    if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(region)) {
+      throw new LoadSettingError({
+        message: 'AWS region must be a valid hostname label.',
+      });
+    }
+
+    return `https://aws-external-anthropic.${region}.api.aws/v1`;
+  };
 
   const getHeaders = (): Record<string, string | undefined> => ({
     'anthropic-version': '2023-06-01',
