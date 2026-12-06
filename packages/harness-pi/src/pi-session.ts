@@ -341,9 +341,11 @@ export async function createPiSession(
     allowModelNetwork: false,
   });
   const modelRegistry = new ModelRegistry(modelRuntime);
+  // The workspace mirror is sandbox-controlled. Ignore its project settings
+  // before Pi resolves packages, which can invoke a host package manager.
   const settingsManager =
     input.agentDir != null
-      ? SettingsManager.create(hostWorkDir, agentDir)
+      ? SettingsManager.create(hostWorkDir, agentDir, { projectTrusted: false })
       : SettingsManager.inMemory();
 
   // Run-scoped env (for the model resolver's gateway fallback heuristic).
@@ -378,9 +380,8 @@ export async function createPiSession(
     // the host developer's personal config (`~/.pi/agent/*`, `~/.agents/*`).
     // The harness does not expose extensions, themes, or prompt templates, so
     // disable those entirely — this also avoids loading and executing a host
-    // developer's personal Pi extensions inside the server process. Skills are
-    // kept but filtered to workspace project skills plus harness-provided
-    // skills whose files live in sandbox HOME.
+    // developer's personal Pi extensions inside the server process. Keep any
+    // discovered workspace skills plus harness-provided skills in sandbox HOME.
     noExtensions: true,
     noThemes: true,
     noPromptTemplates: true,
