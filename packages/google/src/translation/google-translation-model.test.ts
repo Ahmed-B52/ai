@@ -849,10 +849,11 @@ describe('doStream', () => {
     expect(audioCancelled).toBe(true);
   });
 
-  it('should be created by the provider translation factory', async () => {
+  it('should preserve a secure WebSocket base URL configured on the provider', async () => {
     MockWebSocket.instances = [];
     const provider = createGoogle({
       apiKey: 'test-api-key',
+      baseURL: 'wss://proxy.example.com/google/v1beta',
       webSocket: MockWebSocket,
     });
 
@@ -866,8 +867,28 @@ describe('doStream', () => {
       targetLanguage: 'es',
     });
 
-    void result.stream.cancel();
     const ws = MockWebSocket.instances[0];
-    expect(ws.url.toString()).toContain('key=test-api-key');
+    await result.stream.cancel();
+    expect(ws.url.toString()).toBe(
+      'wss://proxy.example.com/google/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=test-api-key',
+    );
+  });
+
+  it('should reject an unsupported base URL before constructing a WebSocket', async () => {
+    MockWebSocket.instances = [];
+    const model = createGoogle({
+      apiKey: 'test-api-key',
+      baseURL: 'ftp://proxy.example.com/google/v1beta',
+      webSocket: MockWebSocket,
+    }).translation('gemini-3.5-live-translate-preview');
+
+    await expect(
+      model.doStream({
+        audio: convertArrayToReadableStream([]),
+        inputAudioFormat: { type: 'audio/pcm', rate: 16000 },
+        targetLanguage: 'es',
+      }),
+    ).rejects.toThrow('Google Live baseURL must use http, https, ws, or wss.');
+    expect(MockWebSocket.instances).toHaveLength(0);
   });
 });
