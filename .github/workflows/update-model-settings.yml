@@ -23,7 +23,7 @@ permissions:
 jobs:
   update-models:
     name: Update Gateway Model Settings (${{ matrix.target-branch }})
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     timeout-minutes: 10
     if: github.repository_owner == 'vercel'
     permissions:
@@ -226,7 +226,7 @@ jobs:
 
   notify:
     name: Send Slack Notification
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-4vcpu-ubuntu-2604
     needs: update-models
     if: always() && github.repository_owner == 'vercel'
     steps:
