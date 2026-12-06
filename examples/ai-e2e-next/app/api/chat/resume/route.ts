@@ -1,6 +1,7 @@
 import {
   appendMessageToChat,
   appendStreamId,
+  isValidChatId,
   saveChat,
 } from '@/util/chat-store';
 import { openai } from '@ai-sdk/openai';
@@ -21,8 +22,12 @@ import { createResumableStreamContext } from 'resumable-stream';
 export const maxDuration = 30;
 
 export async function POST(req: Request) {
-  const { chatId, messages }: { chatId: string; messages: UIMessage[] } =
-    await req.json();
+  const { id: chatId, messages }: { id?: unknown; messages: UIMessage[] } =
+    (await req.json().catch(() => null)) ?? {};
+
+  if (!isValidChatId(chatId)) {
+    return new Response('Invalid chat ID', { status: 400 });
+  }
 
   const streamId = generateId();
 

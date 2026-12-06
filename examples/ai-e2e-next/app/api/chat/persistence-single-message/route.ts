@@ -1,5 +1,5 @@
 import { openai } from '@ai-sdk/openai';
-import { loadChat, saveChat } from '@util/chat-store';
+import { isValidChatId, loadChat, saveChat } from '@util/chat-store';
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
@@ -8,8 +8,12 @@ import {
   type UIMessage,
 } from 'ai';
 export async function POST(req: Request) {
-  const { message, chatId }: { message: UIMessage; chatId: string } =
-    await req.json();
+  const { id: chatId, message }: { id?: unknown; message: UIMessage } =
+    (await req.json().catch(() => null)) ?? {};
+
+  if (!isValidChatId(chatId)) {
+    return new Response('Invalid chat ID', { status: 400 });
+  }
 
   const previousMessages = await loadChat(chatId);
   const messages = [...previousMessages, message];

@@ -1,5 +1,5 @@
 import { openai } from '@ai-sdk/openai';
-import { saveChat } from '@util/chat-store';
+import { isValidChatId, saveChat } from '@util/chat-store';
 import {
   convertToModelMessages,
   createUIMessageStreamResponse,
@@ -8,8 +8,12 @@ import {
   type UIMessage,
 } from 'ai';
 export async function POST(req: Request) {
-  const { messages, chatId }: { messages: UIMessage[]; chatId: string } =
-    await req.json();
+  const { id: chatId, messages }: { id?: unknown; messages: UIMessage[] } =
+    (await req.json().catch(() => null)) ?? {};
+
+  if (!isValidChatId(chatId)) {
+    return new Response('Invalid chat ID', { status: 400 });
+  }
 
   const result = streamText({
     model: openai('gpt-4o-mini'),

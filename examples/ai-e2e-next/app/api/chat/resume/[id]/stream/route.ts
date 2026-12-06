@@ -1,4 +1,4 @@
-import { loadStreams } from '@/util/chat-store';
+import { isValidChatId, loadStreams } from '@/util/chat-store';
 import { createUIMessageStream, JsonToSseTransformStream } from 'ai';
 import { after } from 'next/server';
 import { createResumableStreamContext } from 'resumable-stream';
@@ -12,8 +12,8 @@ export async function GET(
 ) {
   const { id } = await params;
 
-  if (!id) {
-    return new Response('id is required', { status: 400 });
+  if (!isValidChatId(id)) {
+    return new Response('Invalid chat ID', { status: 400 });
   }
 
   const streamIds = await loadStreams(id);
