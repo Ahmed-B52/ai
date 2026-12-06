@@ -1,3 +1,6 @@
+import type { UIMessageChunk } from 'ai';
+import { storeTestChatRun } from '../../../lib/test-chat-runs';
+
 /**
  * Test endpoint that simulates an interrupted stream.
  * Sends a few SSE chunks but deliberately omits the "finish" event,
@@ -5,7 +8,6 @@
  */
 export async function POST(req: Request) {
   const { messages } = await req.json();
-  const runId = `test-run-${Date.now()}`;
   const lastMessage = messages?.[messages.length - 1];
   const userText =
     lastMessage?.parts?.find((p: { type: string }) => p.type === 'text')
@@ -13,10 +15,8 @@ export async function POST(req: Request) {
     lastMessage?.content ??
     '';
 
-  // Store the run data in a global map so the reconnection endpoint can find it
   const allChunks = buildResponseChunks(userText);
-  (globalThis as any).__testRuns = (globalThis as any).__testRuns ?? {};
-  (globalThis as any).__testRuns[runId] = allChunks;
+  const runId = storeTestChatRun(allChunks);
 
   // Only send a partial stream (first 2 chunks) to simulate interruption
   const partialChunks = allChunks.slice(0, 2);
@@ -36,14 +36,14 @@ export async function POST(req: Request) {
   return new Response(stream, {
     headers: {
       'Content-Type': 'text/event-stream',
-      'Cache-Control': 'no-cache',
+      'Cache-Control': 'no-store',
       Connection: 'keep-alive',
       'x-workflow-run-id': runId,
     },
   });
 }
 
-function buildResponseChunks(userText: string) {
+function buildResponseChunks(userText: string): UIMessageChunk[] {
   const textId = `text-${Date.now()}`;
 
   return [
