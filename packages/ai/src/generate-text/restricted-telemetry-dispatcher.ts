@@ -11,6 +11,8 @@ import type {
   IncludedToolsContext,
   TelemetryOptions,
 } from '../telemetry/telemetry-options';
+import type { TelemetryTracingEventType } from '../telemetry/tracing-channel';
+import { getOwn } from '../util/get-own';
 import type {
   GenerateTextOnAbortCallback,
   GenerateTextOnEndCallback,
@@ -45,6 +47,9 @@ export type RestrictedTelemetryDispatcher<
   | 'onToolExecutionStart'
   | 'onToolExecutionEnd'
 > & {
+  restrictStep: (
+    step: StepResult<TOOLS, RUNTIME_CONTEXT>,
+  ) => StepResult<TOOLS, Context>;
   onStart: GenerateTextOnStartCallback<TOOLS, RUNTIME_CONTEXT, OUTPUT>;
   onStepStart: GenerateTextOnStepStartCallback<TOOLS, RUNTIME_CONTEXT, OUTPUT>;
   onStepEnd: GenerateTextOnStepEndCallback<TOOLS, RUNTIME_CONTEXT>;
@@ -73,7 +78,7 @@ function filterIncludedContext<CONTEXT extends Context>({
 
   return Object.fromEntries(
     Object.entries(context).filter(
-      ([key]) => includeContext?.[key as keyof CONTEXT] === true,
+      ([key]) => getOwn(includeContext, key) === true,
     ),
   );
 }
@@ -151,18 +156,23 @@ function filterToolContext<TOOLS extends ToolSet>({
   toolContext,
   includeToolsContext,
 }: {
-  toolName: string;
+  toolName: string | undefined;
   toolContext: unknown;
   includeToolsContext: IncludedToolsContext<TOOLS>;
 }) {
-  const includeToolContext = (
+  if (toolName == null) {
+    return {};
+  }
+
+  const includeToolContext = getOwn(
     includeToolsContext as
       | Record<
           string,
           IncludedContext<InferToolContext<TOOLS[typeof toolName]>>
         >
-      | undefined
-  )?.[toolName];
+      | undefined,
+    toolName,
+  );
 
   return filterIncludedContext({
     context: toolContext as InferToolContext<TOOLS[typeof toolName]>,
@@ -172,7 +182,7 @@ function filterToolContext<TOOLS extends ToolSet>({
 
 /**
  * Creates a telemetry dispatcher that only includes configured runtime context
- * properties in text-generation lifecycle events before dispatching them.
+ * properties before dispatching text-generation telemetry.
  */
 export function createRestrictedTelemetryDispatcher<
   TOOLS extends ToolSet,
@@ -189,109 +199,114 @@ export function createRestrictedTelemetryDispatcher<
 }): RestrictedTelemetryDispatcher<TOOLS, RUNTIME_CONTEXT, OUTPUT> {
   const telemetryDispatcher = createTelemetryDispatcher({ telemetry });
 
+  const restrictStep = (step: StepResult<TOOLS, RUNTIME_CONTEXT>) =>
+    restrictStepResult({ step, includeRuntimeContext, includeToolsContext });
+
+  const restrictGenerationContext = <
+    EVENT extends {
+      runtimeContext: RUNTIME_CONTEXT;
+      toolsContext: InferToolSetContext<TOOLS>;
+    },
+  >(
+    event: EVENT,
+  ) => ({
+    ...event,
+    runtimeContext: filterIncludedContext({
+      context: event.runtimeContext,
+      includeContext: includeRuntimeContext,
+    }),
+    toolsContext: filterToolsContext({
+      toolsContext: event.toolsContext,
+      includeToolsContext,
+    }),
+  });
+
+  const restrictToolEvent = <
+    EVENT extends {
+      toolCall?: { toolName: string };
+      toolContext?: unknown;
+    },
+  >(
+    event: EVENT,
+  ) => ({
+    ...event,
+    toolContext: filterToolContext({
+      toolName: event.toolCall?.toolName,
+      toolContext: event.toolContext,
+      includeToolsContext,
+    }),
+  });
+
+  function restrictTracingEvent(
+    type: TelemetryTracingEventType,
+    event: unknown,
+  ) {
+    switch (type) {
+      case 'generateText':
+      case 'streamText':
+        return restrictGenerationContext(
+          event as Parameters<typeof restrictGenerationContext>[0],
+        );
+      case 'executeTool':
+        return restrictToolEvent(
+          event as Parameters<typeof restrictToolEvent>[0],
+        );
+      default:
+        return event;
+    }
+  }
+
+  const { runInTracingChannelSpan, startTracingChannelContext, executeTool } =
+    telemetryDispatcher;
+
   return {
     ...telemetryDispatcher,
+    restrictStep,
+    runInTracingChannelSpan:
+      runInTracingChannelSpan &&
+      (options =>
+        runInTracingChannelSpan({
+          ...options,
+          event: restrictTracingEvent(options.type, options.event),
+        })),
+    startTracingChannelContext:
+      startTracingChannelContext &&
+      (options =>
+        startTracingChannelContext({
+          ...options,
+          event: restrictTracingEvent(options.type, options.event),
+        })),
+    executeTool:
+      executeTool && (options => executeTool(restrictToolEvent(options))),
     onStart: event =>
-      telemetryDispatcher.onStart?.({
-        ...event,
-        runtimeContext: filterIncludedContext({
-          context: event.runtimeContext,
-          includeContext: includeRuntimeContext,
-        }),
-        toolsContext: filterToolsContext({
-          toolsContext: event.toolsContext,
-          includeToolsContext,
-        }),
-      }),
+      telemetryDispatcher.onStart?.(restrictGenerationContext(event)),
     onStepStart: event =>
       telemetryDispatcher.onStepStart?.({
-        ...event,
-        runtimeContext: filterIncludedContext({
-          context: event.runtimeContext,
-          includeContext: includeRuntimeContext,
-        }),
-        steps: event.steps.map(step =>
-          restrictStepResult({
-            step,
-            includeRuntimeContext,
-            includeToolsContext,
-          }),
-        ),
-        toolsContext: filterToolsContext({
-          toolsContext: event.toolsContext,
-          includeToolsContext,
-        }),
+        ...restrictGenerationContext(event),
+        steps: event.steps.map(restrictStep),
       }),
-    onStepEnd: event =>
-      telemetryDispatcher.onStepEnd?.(
-        restrictStepResult({
-          step: event,
-          includeRuntimeContext,
-          includeToolsContext,
-        }),
-      ),
-    onStepFinish: event =>
-      telemetryDispatcher.onStepEnd?.(
-        restrictStepResult({
-          step: event,
-          includeRuntimeContext,
-          includeToolsContext,
-        }),
-      ),
-    onEnd: event =>
-      telemetryDispatcher.onEnd?.(
-        ((restrictedSteps: StepResult<TOOLS, Context>[]) => {
-          return {
-            ...event,
-            runtimeContext: filterIncludedContext({
-              context: event.runtimeContext,
-              includeContext: includeRuntimeContext,
-            }),
-            steps: restrictedSteps,
-            finalStep: restrictedSteps.at(-1)!,
-            toolsContext: filterToolsContext({
-              toolsContext: event.toolsContext,
-              includeToolsContext,
-            }),
-          };
-        })(
-          event.steps.map(step =>
-            restrictStepResult({
-              step,
-              includeRuntimeContext,
-              includeToolsContext,
-            }),
-          ),
-        ),
-      ),
+    onStepEnd: event => telemetryDispatcher.onStepEnd?.(restrictStep(event)),
+    onStepFinish: event => telemetryDispatcher.onStepEnd?.(restrictStep(event)),
+    onEnd: event => {
+      if (telemetryDispatcher.onEnd == null) {
+        return;
+      }
+
+      const steps = event.steps.map(restrictStep);
+      return telemetryDispatcher.onEnd({
+        ...restrictGenerationContext(event),
+        steps,
+        finalStep: steps.at(-1)!,
+      });
+    },
     onAbort: event =>
       telemetryDispatcher.onAbort?.({
         ...event,
-        steps: event.steps.map(step =>
-          restrictStepResult({
-            step,
-            includeRuntimeContext,
-            includeToolsContext,
-          }),
-        ),
+        steps: event.steps.map(restrictStep),
       }),
     onToolExecutionStart: event =>
-      telemetryDispatcher.onToolExecutionStart?.({
-        ...event,
-        toolContext: filterToolContext({
-          toolName: event.toolCall.toolName,
-          toolContext: event.toolContext,
-          includeToolsContext,
-        }),
-      }),
+      telemetryDispatcher.onToolExecutionStart?.(restrictToolEvent(event)),
     onToolExecutionEnd: event =>
-      telemetryDispatcher.onToolExecutionEnd?.({
-        ...event,
-        toolContext: filterToolContext({
-          toolName: event.toolCall.toolName,
-          toolContext: event.toolContext,
-          includeToolsContext,
-        }),
-      }),
+      telemetryDispatcher.onToolExecutionEnd?.(restrictToolEvent(event)),
   };
 }

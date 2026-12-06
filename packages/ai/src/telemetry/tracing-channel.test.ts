@@ -362,6 +362,162 @@ describe.runIf(isNodeRuntime())('telemetry tracing channel publisher', () => {
     `);
   });
 
+  it.each([
+    { operation: 'generateText', includeContext: true },
+    { operation: 'generateText', includeContext: false },
+    { operation: 'streamText', includeContext: true },
+    { operation: 'streamText', includeContext: false },
+  ] as const)(
+    'restricts $operation tracing and tool wrappers (include context: $includeContext)',
+    async ({ operation, includeContext }) => {
+      const runtimeContext = { requestId: 'request-id', omitted: 'private' };
+      const toolContext = { unit: 'celsius', apiKey: 'private' };
+      const toolsContext = { weather: toolContext };
+      const runtimeContextForTelemetry = includeContext
+        ? { requestId: 'request-id' }
+        : {};
+      const toolContextForTelemetry = includeContext ? { unit: 'celsius' } : {};
+      const toolsContextForTelemetry = includeContext
+        ? { weather: toolContextForTelemetry }
+        : {};
+      const generationEvents: unknown[] = [];
+      const toolEvents: unknown[] = [];
+      const wrapperEvents: unknown[] = [];
+      const executions: unknown[] = [];
+      const toolCall = {
+        type: 'tool-call',
+        toolCallId: 'weather-tool-call',
+        toolName: 'weather',
+        input: '{}',
+      } as const;
+      const finishReason = { unified: 'tool-calls', raw: undefined } as const;
+      const usage = {
+        inputTokens: {
+          total: 3,
+          noCache: 3,
+          cacheRead: undefined,
+          cacheWrite: undefined,
+        },
+        outputTokens: { total: 1, text: 1, reasoning: undefined },
+      };
+      const options = {
+        model: new MockLanguageModelV4({
+          doGenerate: {
+            finishReason,
+            usage,
+            warnings: [],
+            content: [toolCall],
+          },
+          doStream: async () => ({
+            stream: convertArrayToReadableStream([
+              { type: 'stream-start', warnings: [] },
+              toolCall,
+              { type: 'finish', finishReason, usage },
+            ]),
+          }),
+        }),
+        tools: {
+          weather: tool({
+            inputSchema: z.object({}),
+            contextSchema: z.object({ unit: z.string(), apiKey: z.string() }),
+            execute: async (_input, { context }) => {
+              executions.push(context);
+              return 'sunny';
+            },
+          }),
+        },
+        runtimeContext,
+        toolsContext,
+        prompt: 'Check the weather',
+        stopWhen: isStepCount(1),
+        telemetry: {
+          includeRuntimeContext: includeContext
+            ? { requestId: true }
+            : undefined,
+          includeToolsContext: includeContext
+            ? { weather: { unit: true, apiKey: false } }
+            : undefined,
+          integrations: {
+            executeTool: async <T>({
+              toolContext,
+              execute,
+            }: {
+              toolContext?: unknown;
+              execute: () => PromiseLike<T>;
+            }) => {
+              wrapperEvents.push(toolContext);
+              return await execute();
+            },
+          },
+        },
+        onStart: (event: {
+          runtimeContext: unknown;
+          toolsContext: unknown;
+        }) => {
+          generationEvents.push({
+            runtimeContext: event.runtimeContext,
+            toolsContext: event.toolsContext,
+          });
+        },
+        onToolExecutionStart: (event: { toolContext: unknown }) => {
+          toolEvents.push(event.toolContext);
+        },
+      };
+
+      const messages = await collectTracingChannelAsyncEndMessages(async () => {
+        const result =
+          operation === 'generateText'
+            ? await generateText(options)
+            : streamText(options);
+        if ('consumeStream' in result) {
+          await result.consumeStream();
+        }
+
+        expect(await result.finalStep).toMatchObject({
+          runtimeContext,
+          toolsContext,
+        });
+      });
+
+      expect
+        .soft(messages.find(message => message.type === operation)?.event)
+        .toEqual(
+          expect.objectContaining({
+            runtimeContext: runtimeContextForTelemetry,
+            toolsContext: toolsContextForTelemetry,
+          }),
+        );
+      expect
+        .soft(messages.find(message => message.type === 'executeTool')?.event)
+        .toEqual(
+          expect.objectContaining({ toolContext: toolContextForTelemetry }),
+        );
+      if (operation === 'generateText') {
+        const stepContext = expect.objectContaining({
+          runtimeContext: runtimeContextForTelemetry,
+          toolsContext: toolsContextForTelemetry,
+        });
+        expect
+          .soft(messages.find(message => message.type === 'step')?.result)
+          .toEqual(stepContext);
+        expect
+          .soft(
+            messages.find(message => message.type === 'generateText')?.result,
+          )
+          .toEqual(
+            expect.objectContaining({
+              steps: [stepContext],
+              finalStep: stepContext,
+            }),
+          );
+      }
+      expect.soft(wrapperEvents).toEqual([toolContextForTelemetry]);
+      expect(generationEvents).toEqual([{ runtimeContext, toolsContext }]);
+      expect(toolEvents).toEqual([toolContext]);
+      expect(executions).toEqual([toolContext]);
+    },
+  );
+
   it('traces the current generateText lifecycle sequence with a tool call', async () => {
     let responseCount = 0;
 

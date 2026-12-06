@@ -66,6 +66,7 @@ function loadBuiltinModule<T>(id: string): T | undefined {
 export async function runWithTracingChannelSpan<T>(
   message: TelemetryTracingChannelMessage,
   execute: () => PromiseLike<T>,
+  mapResult?: (result: T) => unknown,
 ): Promise<T> {
   const diagnosticsChannel = await loadDiagnosticsChannel();
   const tracingChannel = diagnosticsChannel?.tracingChannel?.(
@@ -89,11 +90,12 @@ export async function runWithTracingChannelSpan<T>(
       executePromise = Promise.reject(error);
     }
 
-    executePromise = executePromise.then(
+    return executePromise.then(
       result => {
         executionResult = result;
         hasExecutionResult = true;
-        return result;
+        // Node publishes the resolved value; keep the original for the caller.
+        return mapResult == null ? result : mapResult(result);
       },
       error => {
         executionError = error;
@@ -101,12 +103,11 @@ export async function runWithTracingChannelSpan<T>(
         throw error;
       },
     );
-
-    return executePromise;
   };
 
   try {
-    return await tracingChannel.tracePromise(tracedExecute, message);
+    await tracingChannel.tracePromise(tracedExecute, message);
+    return executionResult as T;
   } catch {
     if (hasExecutionError) {
       throw executionError;
