@@ -1,38 +1,12 @@
 'use client';
 
-import { useChat, type UIMessage } from '@ai-sdk/react';
+import { useChat } from '@ai-sdk/react';
+import { DefaultChatTransport } from 'ai';
 import ChatInput from '@/components/chat-input';
-import {
-  convertToModelMessages,
-  streamText,
-  toUIMessageStream,
-  type ChatTransport,
-} from 'ai';
-import { createOpenAI } from '@ai-sdk/openai';
-
-// Note: this needs a client-side OpenAI API key to work.
-// DO NOT USE THIS IN ENVIRONMENTS WHERE THE API KEY IS CONFIDENTIAL.
-const openai = createOpenAI({
-  apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY,
-});
 
 export default function Chat() {
   const { error, status, sendMessage, messages, regenerate, stop } = useChat({
-    transport: {
-      sendMessages: async ({ messages, abortSignal }) => {
-        const result = streamText({
-          model: openai('gpt-4o'),
-          messages: await convertToModelMessages(messages),
-          abortSignal,
-        });
-
-        return toUIMessageStream({ stream: result.stream });
-      },
-
-      reconnectToStream: async ({ chatId }) => {
-        throw new Error('Not implemented');
-      },
-    } satisfies ChatTransport<UIMessage>,
+    transport: new DefaultChatTransport(),
   });
 
   return (

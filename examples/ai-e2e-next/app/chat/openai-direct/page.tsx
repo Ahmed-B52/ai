@@ -1,34 +1,12 @@
 'use client';
 
 import { useChat } from '@ai-sdk/react';
-import { DirectChatTransport, ToolLoopAgent } from 'ai';
-import { createOpenAI } from '@ai-sdk/openai';
+import { DefaultChatTransport } from 'ai';
 import ChatInput from '@/components/chat-input';
-
-/**
- * WARNING: This example is for testing/demonstration purposes only.
- *
- * DO NOT USE IN PRODUCTION! Exposing your OpenAI API key in client-side code
- * is a security risk. Anyone can view the key in the browser and use it for
- * their own purposes, potentially incurring charges on your account.
- *
- * For production, use DefaultChatTransport with a server-side API route.
- *
- * You might want to use direct calls when there are no API keys, e.g.
- * when calling on-device, in-browser, or local models.
- */
-const openai = createOpenAI({
-  apiKey: process.env.NEXT_PUBLIC_OPENAI_API_KEY,
-});
-
-const agent = new ToolLoopAgent({
-  model: openai('gpt-4o-mini'),
-  instructions: 'You are a helpful assistant.',
-});
 
 export default function Chat() {
   const { error, status, sendMessage, messages, regenerate, stop } = useChat({
-    transport: new DirectChatTransport({ agent }),
+    transport: new DefaultChatTransport({ api: '/api/chat/openai-direct' }),
   });
 
   return (
