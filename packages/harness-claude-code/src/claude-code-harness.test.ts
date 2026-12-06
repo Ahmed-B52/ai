@@ -451,7 +451,7 @@ describe('createClaudeCode adapter', () => {
       '/home/vercel-sandbox/.claude/skills/weather-forecast/reference.md',
       '/home/vercel-sandbox/.claude/skills/weather-codes/SKILL.md',
     ]);
-    expect(skillWrites[0].content).toContain('name: weather-forecast');
+    expect(skillWrites[0].content).toContain('name: "weather-forecast"');
     expect(skillWrites[1].content).toBe('# Forecast reference');
     await session.doDestroy();
   });
@@ -481,35 +481,42 @@ describe('createClaudeCode adapter', () => {
     expect(writes).toEqual([]);
   });
 
-  it('rejects unsafe skill file paths before writing skill files', async () => {
-    const writes: Array<{ path: string; content: string }> = [];
-    const runs: string[] = [];
-    const harness = createClaudeCode();
+  it.each([
+    '../weather-codes.md',
+    './SKILL.md',
+    './.claude-plugin/./plugin.json',
+  ])(
+    'rejects unsafe skill file path %s before writing skill files',
+    async filePath => {
+      const writes: Array<{ path: string; content: string }> = [];
+      const runs: string[] = [];
+      const harness = createClaudeCode();
 
-    await expect(
-      harness.doStart({
-        sessionId: 's1',
-        sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
-          bridgePortUrl: 'ws://127.0.0.1:1',
-          writes,
-          runs,
+      await expect(
+        harness.doStart({
+          sessionId: 's1',
+          sandboxSession: fakeNetworkSandboxSessionForStartupSuccess({
+            bridgePortUrl: 'ws://127.0.0.1:1',
+            writes,
+            runs,
+          }),
+          sessionWorkDir: '/vercel/sandbox/claude-code-s1',
+          skills: [
+            {
+              name: 'weather',
+              description: 'unsafe',
+              content: 'unsafe',
+              files: [{ path: filePath, content: 'unsafe' }],
+            },
+          ],
         }),
-        sessionWorkDir: '/vercel/sandbox/claude-code-s1',
-        skills: [
-          {
-            name: 'weather',
-            description: 'unsafe',
-            content: 'unsafe',
-            files: [{ path: '../weather-codes.md', content: 'unsafe' }],
-          },
-        ],
-      }),
-    ).rejects.toThrow('Invalid Claude Code skill file path');
-    expect(writes).toEqual([]);
-    expect(runs).not.toContain(
-      "mkdir -p '/home/vercel-sandbox/.claude/skills'",
-    );
-  });
+      ).rejects.toThrow('Invalid Claude Code skill file path');
+      expect(writes).toEqual([]);
+      expect(runs).not.toContain(
+        "mkdir -p '/home/vercel-sandbox/.claude/skills'",
+      );
+    },
+  );
 
   it('includes bridge startup stdout, stderr, and exit code when ready never arrives', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});

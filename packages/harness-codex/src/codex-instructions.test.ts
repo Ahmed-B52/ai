@@ -388,7 +388,7 @@ describe('codex adapter — skills', () => {
       {
         path: '/home/vercel-sandbox/.agents/skills/demo/SKILL.md',
         content:
-          '---\nname: demo\ndescription: Demo skill.\n---\n\nUse reference.md.',
+          '---\nname: "demo"\ndescription: "Demo skill."\n---\n\nUse reference.md.',
       },
       {
         path: '/home/vercel-sandbox/.agents/skills/demo/reference.md',
